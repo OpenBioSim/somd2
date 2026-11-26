@@ -140,10 +140,6 @@ class Config:
         ]
     )
 
-    # Values recorded by runners that didn't exist when a simulation was
-    # started, which restarts must match when the saved config lacks them.
-    _restart_legacy_values = {"torsion_windows": ""}
-
     def __init__(
         self,
         log_level="info",

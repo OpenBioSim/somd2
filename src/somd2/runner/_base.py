@@ -2685,9 +2685,8 @@ class RunnerBase:
 
         from sire.units import GeneralUnit as _GeneralUnit
 
-        legacy = _Config._restart_legacy_values["torsion_windows"]
-        windows = config2.get("torsion_windows", legacy)
-        if "torsion_windows" not in config1 and windows != legacy:
+        windows = config2.get("torsion_windows")
+        if "torsion_windows" not in config1 and windows:
             raise ValueError(
                 "Angles that become linear were detected, so torsion windows "
                 f"would be applied ({windows}), but the simulation was started "
