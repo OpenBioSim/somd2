@@ -507,8 +507,8 @@ batch, with the arguments:
 - `numbers`: the atomic numbers of the atoms of the perturbable molecule, with
   shape `(2, N)`. Ghost atoms have an atomic number of zero, and the model must
   ignore them.
-- `charges_mm`: the charges of the MM atoms in units of the electron charge,
-  with shape `(2, M)`.
+- `charges_mm`: the charges of the MM atoms in each end state, e.g. of
+  alchemical ions, in units of the electron charge, with shape `(2, M)`.
 - `xyz_qm`: the positions of the atoms of the perturbable molecule in Ångström,
   with shape `(2, N, 3)`.
 - `xyz_mm`: the positions of the MM atoms in Ångström, with shape `(2, M, 3)`.
