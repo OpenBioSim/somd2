@@ -240,10 +240,19 @@ def vacuum_settings_keys(settings):
 
 def _common_name(names):
     """
-    The longest common leading path of a set of run names, or the first name
-    and a count if they have none.
+    The name of a set of legs, e.g. 'runs/x_{free,vacuum}' for 'runs/x_free'
+    and 'runs/x_vacuum'. Legs that differ by whole directories are named by
+    their longest common leading path, e.g. 'edge' for 'edge/bound' and
+    'edge/free', or the first name and a count if they have none.
     """
     parts = [n.split("/") for n in names]
+    if len({len(p) for p in parts}) == 1:
+        differ = [i for i, level in enumerate(zip(*parts)) if len(set(level)) > 1]
+        if len(differ) == 1 and not any("{" in p[differ[0]] for p in parts):
+            name = repeat_names(names)[0]
+            component = name.split("/")[differ[0]]
+            if not (component.startswith("{") and component.endswith("}")):
+                return name
     common = []
     for level in zip(*parts):
         if len(set(level)) != 1:

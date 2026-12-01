@@ -120,6 +120,27 @@ def test_label_repeats():
     assert entries[0]["group_parent"] == "runs"
 
 
+@pytest.mark.parametrize(
+    "names, name",
+    [
+        (["edge/bound", "edge/free"], "edge"),
+        (["edge/bound/run", "edge/free/run"], "edge"),
+        (["runs/x_water", "runs/x_vacuum"], "runs/x_{vacuum,water}"),
+        (["runs/free_x", "runs/vacuum_x"], "runs/{free,vacuum}_x"),
+        (["a/free", "b/vacuum"], "a/free + 1 more"),
+        (["lig/free/rep{1,2,3}", "lig/vacuum/rep{1,2}"], "lig"),
+        (["lig/rep{1,2}", "lig/rep{1,…,10}"], "lig"),
+    ],
+)
+def test_common_name(names, name):
+    """
+    Make sure that legs are named by the part of their names that they share.
+    """
+    from somd2._viewer._summary import _common_name
+
+    assert _common_name(names) == name
+
+
 def _simulation(name, leg, perturbation, schedule, free_energy):
     return {
         "id": name,
