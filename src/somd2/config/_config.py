@@ -78,12 +78,19 @@ class Config:
         "torsion_window": ["auto", "true", "false"],
         "rest2_profile": ["linear", "exponential"],
         "precision": ["single", "mixed", "double"],
+        "ml_model": [
+            "ani2x",
+            "mace-off23-small",
+            "mace-off23-medium",
+            "mace-off23-large",
+        ],
+        "ml_embedding": ["mechanical", "electrostatic"],
     }
 
     # Options that advertise a set of choices, but which also accept other
     # forms, e.g. the path to a stream file. These are validated by the setter,
     # rather than by argparse.
-    _open_choices = ["lambda_schedule"]
+    _open_choices = ["lambda_schedule", "ml_model"]
 
     # A dictionary of nargs for the various options.
     _nargs = {
@@ -258,6 +265,11 @@ class Config:
         morse_hard_well_depth="150 kcal mol-1",
         morse_soft_well_depth="50 kcal mol-1",
         morse_soft_force_constant="125 kcal mol-1 A-2",
+        ml_model=None,
+        ml_embedding="mechanical",
+        ml_cutoff="7.5 A",
+        ml_switch_width=0.2,
+        ml_cuda_graph=True,
     ):
         """
         Constructor.
@@ -864,6 +876,35 @@ class Config:
         morse_soft_force_constant: str
             The force constant of the "soft" Morse restraint used when
             auto-generating restraints for a ring-breaking simulation.
+
+        ml_model: str
+            The ML model that replaces the force field for the intramolecular
+            energy of the perturbable molecule, interpolating between the ML
+            energies of its end states. This is either the name of a standard
+            model ("ani2x" or "mace-off23-small/medium/large", which need
+            emle-engine, and mace-torch for MACE), or the path to a TorchScript
+            model for the end states of a perturbable molecule. Requires the
+            CUDA platform.
+
+        ml_embedding: str
+            How the ML molecule interacts electrostatically with its environment.
+            With "mechanical", the MM charges are used throughout. With
+            "electrostatic", stages are added to the lambda schedule that switch
+            on electrostatic embedding at either end state, while the alchemical
+            stages use mechanical embedding. Electrostatic embedding requires a
+            standard model, or a TorchScript model that returns embedding energies.
+
+        ml_cutoff: str
+            The cutoff for the electrostatic embedding of a standard ML model.
+
+        ml_switch_width: float
+            The width of the region over which the MM charges are switched off
+            before 'ml_cutoff', as a fraction of the cutoff, for the electrostatic
+            embedding of a standard ML model.
+
+        ml_cuda_graph: bool
+            Whether to capture the ML model in a CUDA graph. If the model can't
+            be captured, a warning is raised and it runs without a graph.
         """
 
         # Setup logger before doing anything else
@@ -982,6 +1023,11 @@ class Config:
         self.morse_hard_well_depth = morse_hard_well_depth
         self.morse_soft_well_depth = morse_soft_well_depth
         self.morse_soft_force_constant = morse_soft_force_constant
+        self.ml_model = ml_model
+        self.ml_embedding = ml_embedding
+        self.ml_cutoff = ml_cutoff
+        self.ml_switch_width = ml_switch_width
+        self.ml_cuda_graph = ml_cuda_graph
         self.write_config = write_config
         self.overwrite = overwrite
 
@@ -3654,6 +3700,99 @@ class Config:
             raise ValueError("'morse_soft_force_constant' units are invalid.")
 
         self._morse_soft_force_constant = k
+
+    @property
+    def ml_model(self):
+        return self._ml_model
+
+    @ml_model.setter
+    def ml_model(self, ml_model):
+        import os
+
+        if ml_model is not None:
+            if not isinstance(ml_model, str):
+                raise TypeError("'ml_model' must be of type 'str'")
+
+            if ml_model.lower() in self._choices["ml_model"]:
+                ml_model = ml_model.lower()
+            elif not os.path.isfile(ml_model):
+                raise ValueError(
+                    f"'ml_model' must be one of {', '.join(self._choices['ml_model'])}, "
+                    f"or the path to a TorchScript model: {ml_model}"
+                )
+
+        self._ml_model = ml_model
+
+    @property
+    def ml_embedding(self):
+        return self._ml_embedding
+
+    @ml_embedding.setter
+    def ml_embedding(self, ml_embedding):
+        if not isinstance(ml_embedding, str):
+            raise TypeError("'ml_embedding' must be of type 'str'")
+
+        ml_embedding = ml_embedding.lower().replace(" ", "")
+
+        if ml_embedding not in self._choices["ml_embedding"]:
+            raise ValueError(
+                "'ml_embedding' not recognised. Valid options are: "
+                f"{', '.join(self._choices['ml_embedding'])}"
+            )
+
+        self._ml_embedding = ml_embedding
+
+    @property
+    def ml_cutoff(self):
+        return self._ml_cutoff
+
+    @ml_cutoff.setter
+    def ml_cutoff(self, ml_cutoff):
+        if not isinstance(ml_cutoff, str):
+            raise TypeError("'ml_cutoff' must be of type 'str'")
+
+        from sire.units import angstrom
+
+        try:
+            c = _sr.u(ml_cutoff)
+        except:
+            raise ValueError(
+                f"Unable to parse 'ml_cutoff' as a Sire GeneralUnit: {ml_cutoff}"
+            )
+
+        if not c.has_same_units(angstrom):
+            raise ValueError("'ml_cutoff' units are invalid.")
+
+        self._ml_cutoff = c
+
+    @property
+    def ml_switch_width(self):
+        return self._ml_switch_width
+
+    @ml_switch_width.setter
+    def ml_switch_width(self, ml_switch_width):
+        if isinstance(ml_switch_width, bool) or not isinstance(
+            ml_switch_width, (int, float)
+        ):
+            raise TypeError("'ml_switch_width' must be of type 'float'")
+
+        ml_switch_width = float(ml_switch_width)
+
+        if not 0.0 <= ml_switch_width <= 1.0:
+            raise ValueError("'ml_switch_width' must be between 0 and 1")
+
+        self._ml_switch_width = ml_switch_width
+
+    @property
+    def ml_cuda_graph(self):
+        return self._ml_cuda_graph
+
+    @ml_cuda_graph.setter
+    def ml_cuda_graph(self, ml_cuda_graph):
+        if not isinstance(ml_cuda_graph, bool):
+            raise ValueError("'ml_cuda_graph' must be of type 'bool'")
+
+        self._ml_cuda_graph = ml_cuda_graph
 
     @staticmethod
     def _parse_well_depth(value, name):

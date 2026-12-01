@@ -177,9 +177,26 @@ class RunnerBase:
 
     def _check_inputs(self):
         """
-        Check the perturbed system and the frame frequency, log the versions of
-        the packages used, and set whether frames are saved.
+        Check the ML options, the perturbed system and the frame frequency, log
+        the versions of the packages used, and set whether frames are saved.
         """
+        if self._config.ml_model is not None:
+            rest2_scale = self._config.rest2_scale
+            if not isinstance(rest2_scale, list):
+                rest2_scale = [rest2_scale]
+
+            msg = None
+            if self._config.gcmc:
+                msg = "'ml_model' isn't supported with GCMC."
+            elif any(scale != 1.0 for scale in rest2_scale):
+                msg = "'ml_model' isn't supported with REST2."
+            elif self._config.platform != "cuda":
+                msg = "'ml_model' requires the CUDA platform."
+
+            if msg is not None:
+                _logger.error(msg)
+                raise ValueError(msg)
+
         if self._config.replica_exchange and self._config.perturbed_system is not None:
             # Make sure the number of positions is correct.
             num_atoms = self._system.num_atoms()

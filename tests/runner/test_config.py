@@ -128,6 +128,61 @@ def test_morse_restraint_options():
         Config(morse_soft_force_constant="125 kcal mol-1")
 
 
+def test_ml_options():
+    """Validate that the ML options are parsed correctly."""
+    import math
+
+    import pytest
+
+    config = Config()
+    assert config.ml_model is None
+    assert config.ml_embedding == "mechanical"
+    assert math.isclose(config.ml_cutoff.to(sr.units.angstrom), 7.5)
+    assert config.ml_switch_width == 0.2
+    assert config.ml_cuda_graph is True
+
+    config = Config(ml_model="ANI2x", ml_embedding="Electrostatic")
+    assert config.ml_model == "ani2x"
+    assert config.ml_embedding == "electrostatic"
+
+    # A path to a TorchScript model is accepted.
+    with tempfile.NamedTemporaryFile(suffix=".pt") as f:
+        assert Config(ml_model=f.name).ml_model == f.name
+
+    with pytest.raises(ValueError, match="TorchScript"):
+        Config(ml_model="not_a_model")
+
+    with pytest.raises(ValueError, match="not recognised"):
+        Config(ml_embedding="polarisable")
+
+    with pytest.raises(ValueError, match="units are invalid"):
+        Config(ml_cutoff="7.5 kcal mol-1")
+
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        Config(ml_switch_width=1.5)
+
+    with pytest.raises(TypeError):
+        Config(ml_switch_width=True)
+
+
+def test_ml_unsupported_options(ethane_methanol):
+    """Make sure that options that aren't supported with an ML model are rejected."""
+    import pytest
+
+    for options, match in (
+        ({}, "CUDA platform"),
+        ({"gcmc": True}, "GCMC"),
+        ({"rest2_scale": 2.0}, "REST2"),
+    ):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = Config(
+                ml_model="ani2x", platform="cpu", output_directory=tmpdir, **options
+            )
+
+            with pytest.raises(ValueError, match=match):
+                Runner(ethane_methanol, config)
+
+
 def test_lambda_schedule_input_forms():
     """Validate that all supported lambda schedule input forms are accepted."""
     import os
