@@ -144,6 +144,7 @@ class Config:
             "terminal_flip_max_mobile_atoms",
             "rest2_bonds",
             "torsion_window",
+            "ml_cuda_graph",
         ]
     )
 
