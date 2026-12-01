@@ -46,6 +46,77 @@ def test_ml_molecule(ethane_methanol, ml_embedding):
 
 
 @pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
+def test_ml_electrostatic_alchemical_ion(ethane_methanol):
+    """
+    With electrostatic embedding, the charges of an alchemical ion are held at
+    their end-state values in the embedding stages, where those of the ML
+    molecule are switched, so the ML model sees the MM charges of each end state.
+    """
+    import openmm
+
+    from somd2._utils._ml import prepare_ml_dynamics
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        config = Config(
+            platform="cuda",
+            output_directory=tmpdir,
+            ml_model="ani2x",
+            ml_embedding="electrostatic",
+            charge_difference=-1,
+        )
+        runner = Runner(ethane_methanol, config)
+
+        kwargs = {**runner._dynamics_kwargs, "device": 0, "lambda_value": 0.0}
+        system, kwargs = prepare_ml_dynamics(runner._system, kwargs, runner._ml)
+        d = system.dynamics(**kwargs)
+
+        perturbable = system.molecules()["perturbable"].molecules()
+        assert len(perturbable) == 2
+
+        # The atoms that are real and charged in both end states, whose charges
+        # are in the NonbondedForce rather than the ghost forces.
+        atoms = system.atoms()
+        ml, ion = {}, {}
+        for mol in perturbable:
+            for atom in mol.atoms():
+                q = (atom.property("charge0").value(), atom.property("charge1").value())
+                real = all(atom.property(f"element{s}").num_protons() > 0 for s in "01")
+                if real and q[0] != 0 and q[1] != 0:
+                    target = ml if mol.number() == runner._ml_mol_num else ion
+                    target[atoms.find(atom)] = q
+
+        assert ml and any(q0 != q1 for q0, q1 in ion.values())
+
+        context = d._d._omm_mols
+        cljff = [
+            f
+            for f in context.getSystem().getForces()
+            if isinstance(f, openmm.NonbondedForce)
+        ][0]
+
+        def charge(idx):
+            q = cljff.getParticleParameters(idx)[0]
+            return q.value_in_unit(openmm.unit.elementary_charge)
+
+        # lambda, ML charge scale in state 0 and 1, ion charge state
+        expected = (
+            (0.0, (0.0, 0.0), 0),
+            (1 / 6, (0.5, 0.0), 0),
+            (1 / 3, (1.0, 0.0), 0),
+            (2 / 3, (0.0, 1.0), 1),
+            (5 / 6, (0.0, 0.5), 1),
+            (1.0, (0.0, 0.0), 1),
+        )
+
+        for lam, (scale0, scale1), state in expected:
+            context.set_lambda(lam)
+            for idx, (q0, q1) in ml.items():
+                assert charge(idx) == pytest.approx(scale0 * q0 + scale1 * q1, abs=1e-6)
+            for idx, q in ion.items():
+                assert charge(idx) == pytest.approx(q[state], abs=1e-6)
+
+
+@pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
 def test_ml_custom_schedule_config(ethane_methanol):
     """
     A run started from the config file written by a run with electrostatic
