@@ -1131,7 +1131,9 @@ The bound and free legs of the same perturbation are paired to give the
 relative binding free energy, or the absolute binding free energy when the
 bound leg's Boresch restraint was generated automatically. Absolute hydration
 free energies are given for free legs run with the `decouple` schedule, or with
-the `annihilate` schedule when paired with a vacuum leg.
+the `annihilate` schedule when paired with a vacuum leg. Free and vacuum legs of
+the same relative perturbation are paired to give the relative hydration free
+energy.
 
 Repeats are also listed together in the list of runs. Opening one shows the
 free energy profiles of all of the repeats on one plot, along with their mean,

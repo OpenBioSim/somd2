@@ -522,7 +522,7 @@ def build_summary(entries):
             unpaired += len(sims)
     legs.sort(key=lambda leg: leg["name"])
 
-    hydration = _hydration(simulations, legs)
+    hydration = _hydration(simulations)
     # Only needed to explain unmatched vacuum legs.
     for sim in simulations:
         del sim["vacuum_values"]
@@ -564,19 +564,20 @@ def _differences(free, vacuum):
     )
 
 
-def _hydration(simulations, legs):
+def _hydration(simulations):
     """
-    Absolute hydration free energies from free legs, which need a vacuum leg
-    unless the decouple schedule was used.
+    Absolute and relative hydration free energies from free legs, which need a
+    vacuum leg unless the decouple schedule was used.
     """
     results = []
     vacuum = [s for s in simulations if s["leg"] == "vacuum" and s["perturbation"]]
-    binding = {leg["free"] for leg in legs}
+    binding = {s["perturbation"] for s in simulations if s["leg"] == "bound"}
     for f in simulations:
-        if f["leg"] != "free" or not f["absolute"]:
+        if f["leg"] != "free":
             continue
         result = {
             "name": f["name"],
+            "quantity": "ΔG hyd" if f["absolute"] else "ΔΔG hyd",
             "free": f["id"],
             "free_name": f["name"],
             "vacuum": None,
@@ -603,10 +604,11 @@ def _hydration(simulations, legs):
                         if differences
                         else ""
                     )
-                elif vacuum and f["id"] not in binding:
-                    result["note"] = "No vacuum leg found for this molecule."
+                elif vacuum and f["perturbation"] not in binding:
+                    kind = "molecule" if f["absolute"] else "perturbation"
+                    result["note"] = f"No vacuum leg found for this {kind}."
                 else:
-                    # E.g. the free leg of an ABFE campaign.
+                    # E.g. the free leg of an ABFE or RBFE campaign.
                     continue
             elif len(matches) > 1:
                 result["note"] = "More than one vacuum leg has matching settings."
@@ -615,9 +617,10 @@ def _hydration(simulations, legs):
                 result["vacuum"] = v["id"]
                 result["vacuum_name"] = v["name"]
                 result["name"] = _common_name([f["name"], v["name"]])
-                # ΔG_hyd = ΔG_vacuum − ΔG_free
+                # ΔG_hyd = ΔG_vacuum − ΔG_free, ΔΔG_hyd = ΔG_free − ΔG_vacuum
                 if f["free_energy"] is not None and v["free_energy"] is not None:
-                    result["value"] = v["free_energy"] - f["free_energy"]
+                    sign = 1 if f["absolute"] else -1
+                    result["value"] = sign * (v["free_energy"] - f["free_energy"])
                     result["error"] = _math.hypot(
                         v["free_energy_error"], f["free_energy_error"]
                     )

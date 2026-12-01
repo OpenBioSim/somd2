@@ -156,6 +156,7 @@ def to_json(summary, paths):
     hydration = [
         {
             "name": h["name"],
+            "quantity": h["quantity"],
             "value": h["value"],
             "error": h["error"],
             "free": names[h["free"]],
@@ -216,10 +217,11 @@ def to_tables(report):
         ],
     )
     tables["hydration"] = (
-        ["system", _VALUE, _ERROR, "free leg", "vacuum leg", "problems"],
+        ["system", "quantity", _VALUE, _ERROR, "free leg", "vacuum leg", "problems"],
         [
             [
                 h["name"],
+                h["quantity"],
                 h["value"],
                 h["error"],
                 h["free"],

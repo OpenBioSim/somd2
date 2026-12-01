@@ -1882,8 +1882,8 @@ function exportSummary(kind) {
     header = ["system", "quantity", "value (kcal/mol)", "error (kcal/mol)", "bound", "free", "bound problems", "free problems"];
     rows = d.legs.map((l) => [l.name, l.quantity, l.value, l.error, l.bound_name, l.free_name, problems(byId.get(l.bound)), problems(byId.get(l.free))]);
   } else {
-    header = ["system", "dG hydration (kcal/mol)", "error (kcal/mol)", "free", "vacuum", "free problems", "vacuum problems"];
-    rows = d.hydration.map((h) => [h.name, h.value, h.error, h.free_name, h.vacuum_name, problems(byId.get(h.free)), problems(byId.get(h.vacuum))]);
+    header = ["system", "quantity", "value (kcal/mol)", "error (kcal/mol)", "free", "vacuum", "free problems", "vacuum problems"];
+    rows = d.hydration.map((h) => [h.name, h.quantity, h.value, h.error, h.free_name, h.vacuum_name, problems(byId.get(h.free)), problems(byId.get(h.vacuum))]);
   }
   download(`somd2-summary-${kind}.csv`, toCSV(header, rows), "text/csv");
 }
@@ -2358,20 +2358,24 @@ function renderSummaryPage() {
   }
 
   if (d.hydration && d.hydration.length) {
-    let table = `<div class="table-wrap"><table><tr><th>System</th><th class="num">ΔG<sub>hyd</sub> (kcal/mol)</th><th>Free leg</th><th>Vacuum leg</th><th>Problems</th></tr>`;
+    let table = `<div class="table-wrap"><table><tr><th>System</th><th></th><th class="num">kcal/mol</th><th>Free leg</th><th>Vacuum leg</th><th>Problems</th></tr>`;
     for (const h of d.hydration) {
       const f = byId.get(h.free), v = h.vacuum ? byId.get(h.vacuum) : null;
       const problems = [...f.problems.map((p) => `free: ${p}`), ...(v ? v.problems.map((p) => `vacuum: ${p}`) : [])];
-      table += `<tr><td>${esc(h.name)}</td>
+      table += `<tr><td>${esc(h.name)}</td><td>${esc(h.quantity)}</td>
         <td class="num">${h.value !== null ? valueWithError(h.value, h.error) : `<span class="muted" title="${esc(h.note || "")}">–</span>`}</td>
         <td>${esc(h.free_name)}<div class="muted">${repeats(f)}</div></td>
         <td>${v ? `${esc(h.vacuum_name)}<div class="muted">${repeats(v)}</div>` : h.decouple ? `<span class="muted">not needed (decouple)</span>` : "–"}</td>
         <td class="problems">${problems.map(esc).join("<br>")}${h.note ? `<div>${esc(h.note)}</div>` : ""}</td></tr>`;
     }
     table += `</table></div>`;
+    const relative = d.hydration.some((h) => h.quantity === "ΔΔG hyd");
+    const decouple = d.hydration.some((h) => h.decouple);
+    const annihilate = d.hydration.some((h) => h.quantity === "ΔG hyd" && !h.decouple);
     table += `<ul class="note formulas">
-      <li>Decouple: ΔG<sub>hyd</sub> = −ΔG<sub>free</sub></li>
-      <li>Annihilate: ΔG<sub>hyd</sub> = ΔG<sub>vacuum</sub> − ΔG<sub>free</sub></li>
+      ${decouple ? `<li>Decouple: ΔG<sub>hyd</sub> = −ΔG<sub>free</sub></li>` : ""}
+      ${annihilate ? `<li>Annihilate: ΔG<sub>hyd</sub> = ΔG<sub>vacuum</sub> − ΔG<sub>free</sub></li>` : ""}
+      ${relative ? `<li>Relative: ΔΔG<sub>hyd</sub> = ΔG<sub>free</sub> − ΔG<sub>vacuum</sub></li>` : ""}
     </ul>`;
     table += `<div class="export no-print"><a href="#" data-export="hydration">Download CSV</a></div>`;
     html += card("Hydration free energies", table);

@@ -118,3 +118,55 @@ def test_label_repeats():
     assert [e.get("group_label") for e in entries] == ["devel", "new", None, None]
     assert entries[0]["group_name"] == "runs/x_{devel,new}/somd2"
     assert entries[0]["group_parent"] == "runs"
+
+
+def _simulation(name, leg, perturbation, schedule, free_energy):
+    return {
+        "id": name,
+        "name": name,
+        "leg": leg,
+        "perturbation": perturbation,
+        "absolute": schedule in ("annihilate", "decouple"),
+        "schedule": schedule,
+        "cutoff_type": "pme",
+        "vacuum_settings": ("settings", "settings"),
+        "vacuum_values": {},
+        "free_energy": free_energy,
+        "free_energy_error": 0.1,
+    }
+
+
+def test_hydration():
+    """
+    Make sure that the free and vacuum legs of absolute and relative
+    perturbations are paired with the right sign, and that free legs of
+    binding free energies without a vacuum leg are left out, even if they
+    aren't paired with a bound leg.
+    """
+    from somd2._viewer._summary import _hydration
+
+    simulations = [
+        _simulation("rel/free", "free", "a", "standard_morph", 3.0),
+        _simulation("rel/vacuum", "vacuum", "a", "standard_morph", 5.0),
+        _simulation("ann/free", "free", "b", "annihilate", 3.0),
+        _simulation("ann/vacuum", "vacuum", "b", "annihilate", 5.0),
+        _simulation("dec/free", "free", "c", "decouple", 3.0),
+        _simulation("rbfe/bound", "bound", "d", "standard_morph", 1.0),
+        _simulation("rbfe/free1", "free", "d", "standard_morph", 3.0),
+        _simulation("rbfe/free2", "free", "d", "standard_morph", 3.0),
+        _simulation("missing/free", "free", "e", "standard_morph", 3.0),
+    ]
+
+    results = {r["free"]: r for r in _hydration(simulations)}
+
+    assert set(results) == {"rel/free", "ann/free", "dec/free", "missing/free"}
+    assert results["missing/free"]["value"] is None
+    assert (
+        results["missing/free"]["note"] == "No vacuum leg found for this perturbation."
+    )
+    assert results["rel/free"]["quantity"] == "ΔΔG hyd"
+    assert results["rel/free"]["value"] == pytest.approx(-2.0)
+    assert results["ann/free"]["quantity"] == "ΔG hyd"
+    assert results["ann/free"]["value"] == pytest.approx(2.0)
+    assert results["dec/free"]["value"] == pytest.approx(-3.0)
+    assert results["dec/free"]["vacuum"] is None
