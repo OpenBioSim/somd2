@@ -740,6 +740,50 @@ class RunnerBase:
             f"{idx}:{start}-{end}" for idx, (_, start, end, _) in windows.items()
         )
 
+    def _set_ml_molecule(self, ion_indices):
+        """
+        Find the perturbable molecule whose intramolecular energy comes from the
+        ML model, i.e. the one that isn't an alchemical ion, and add the stages
+        that switch its electrostatic embedding to the lambda schedule.
+
+        Parameters
+        ----------
+
+        ion_indices: list of int
+            The indices of the alchemical ions among the perturbable molecules.
+        """
+        self._ml_mol_num = None
+
+        if self._config.ml_model is None:
+            return
+
+        perturbable = self._system.molecules()["perturbable"].molecules()
+        candidates = [
+            idx for idx in range(len(perturbable)) if idx not in (ion_indices or [])
+        ]
+
+        if len(candidates) != 1:
+            msg = (
+                "'ml_model' requires a single perturbable molecule, other than "
+                f"alchemical ions. Found {len(candidates)}."
+            )
+            _logger.error(msg)
+            raise ValueError(msg)
+
+        ml_idx = candidates[0]
+        self._ml_mol_num = perturbable[ml_idx].number()
+
+        if self._config.ml_embedding == "electrostatic":
+            from .._utils._schedules import ml_embedding_stages
+
+            self._config._lambda_schedule = ml_embedding_stages(
+                self._config._lambda_schedule, ml_idx, len(perturbable)
+            )
+            _logger.info(
+                "Added stages that switch the electrostatic embedding of the ML "
+                "molecule off and on at either end of the lambda schedule."
+            )
+
     def _set_schedule(self, pert_idxs, ion_indices):
         """
         Set the soft-core form, the lambda schedule and values, and the REST2
@@ -823,6 +867,7 @@ class RunnerBase:
                     schedule.set_molecule_schedule(pert_idx, ion_schedule)
 
         self._apply_torsion_window()
+        self._set_ml_molecule(ion_indices)
 
         # Set the lambda values.
         if self._config.lambda_values:
