@@ -57,9 +57,13 @@ def ml_options(config, mol_num):
 
 def _create_model(name, device):
     """
-    Create a standard ML model by name, or load a TorchScript model, on the
-    given torch device.
+    Create a standard ML model by name, load a TorchScript model, or call a
+    factory, 'module:function' or 'file.py:function', on the given torch device.
     """
+    import importlib
+    import importlib.util
+    import os
+
     import torch
 
     if name == "ani2x":
@@ -72,7 +76,19 @@ def _create_model(name, device):
 
         return MACEEMLE(mace_model=name, device=device)
 
-    return torch.jit.load(name, map_location=device)
+    if os.path.isfile(name):
+        return torch.jit.load(name, map_location=device)
+
+    target, _, function = name.rpartition(":")
+
+    if target.endswith(".py"):
+        spec = importlib.util.spec_from_file_location("_somd2_ml_model", target)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    else:
+        module = importlib.import_module(target)
+
+    return getattr(module, function)(device)
 
 
 def prepare_ml_dynamics(system, dynamics_kwargs, ml):

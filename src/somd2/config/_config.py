@@ -882,9 +882,10 @@ class Config:
             energy of the perturbable molecule, interpolating between the ML
             energies of its end states. This is either the name of a standard
             model ("ani2x" or "mace-off23-small/medium/large", which need
-            emle-engine, and mace-torch for MACE), or the path to a TorchScript
-            model for the end states of a perturbable molecule. Requires the
-            CUDA platform.
+            emle-engine, and mace-torch for MACE), the path to a TorchScript
+            model for the end states of a perturbable molecule, or a factory,
+            "module:function" or "file.py:function", that is called with the
+            torch device and returns such a model. Requires the CUDA platform.
 
         ml_embedding: str
             How the ML molecule interacts electrostatically with its environment.
@@ -3707,6 +3708,7 @@ class Config:
 
     @ml_model.setter
     def ml_model(self, ml_model):
+        import importlib.util
         import os
 
         if ml_model is not None:
@@ -3716,10 +3718,25 @@ class Config:
             if ml_model.lower() in self._choices["ml_model"]:
                 ml_model = ml_model.lower()
             elif not os.path.isfile(ml_model):
-                raise ValueError(
-                    f"'ml_model' must be one of {', '.join(self._choices['ml_model'])}, "
-                    f"or the path to a TorchScript model: {ml_model}"
-                )
+                target, _, function = ml_model.rpartition(":")
+
+                if target.endswith(".py"):
+                    found = os.path.isfile(target)
+                else:
+                    try:
+                        found = bool(target) and (
+                            importlib.util.find_spec(target) is not None
+                        )
+                    except (ImportError, ValueError):
+                        found = False
+
+                if not (found and function):
+                    raise ValueError(
+                        f"'ml_model' must be one of "
+                        f"{', '.join(self._choices['ml_model'])}, the path to a "
+                        "TorchScript model, or a factory 'module:function' or "
+                        f"'file.py:function': {ml_model}"
+                    )
 
         self._ml_model = ml_model
 

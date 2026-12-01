@@ -152,6 +152,19 @@ def test_ml_options():
     with pytest.raises(ValueError, match="TorchScript"):
         Config(ml_model="not_a_model")
 
+    # A factory in a file or an importable module is accepted.
+    with tempfile.NamedTemporaryFile(suffix=".py") as f:
+        assert Config(ml_model=f"{f.name}:create").ml_model == f"{f.name}:create"
+
+        with pytest.raises(ValueError, match="factory"):
+            Config(ml_model=f"{f.name}:")
+
+    assert Config(ml_model="somd2:create").ml_model == "somd2:create"
+
+    for ml_model in ("not_a_module_xyz:create", "missing_file.py:create"):
+        with pytest.raises(ValueError, match="factory"):
+            Config(ml_model=ml_model)
+
     with pytest.raises(ValueError, match="not recognised"):
         Config(ml_embedding="polarisable")
 
