@@ -191,3 +191,29 @@ def test_hydration():
     assert results["ann/free"]["value"] == pytest.approx(2.0)
     assert results["dec/free"]["value"] == pytest.approx(-3.0)
     assert results["dec/free"]["vacuum"] is None
+
+
+def test_vacuum_settings_ml_embedding():
+    """
+    Make sure that the free and vacuum legs of an ML calculation match when
+    only the ML embedding settings differ, but not when the model does.
+    """
+    from somd2._viewer._summary import vacuum_settings
+
+    free = {
+        "ml_model": "ani2x",
+        "ml_embedding": "electrostatic",
+        "ml_cutoff": "7.5 A",
+        "ml_switch_width": 0.2,
+    }
+    vacuum = {
+        "ml_model": "ani2x",
+        "ml_embedding": "mechanical",
+        "ml_cutoff": "9 A",
+        "ml_switch_width": 0.1,
+    }
+
+    assert vacuum_settings(free, set()) == vacuum_settings(vacuum, set())
+
+    vacuum["ml_model"] = "mace-off23-small"
+    assert vacuum_settings(free, set()) != vacuum_settings(vacuum, set())
