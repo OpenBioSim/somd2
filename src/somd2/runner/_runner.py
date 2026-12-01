@@ -32,6 +32,7 @@ import sire as _sr
 from somd2 import _logger
 
 from .._utils import _lam_sym
+from .._utils._ml import prepare_ml_dynamics as _prepare_ml_dynamics
 
 from ._base import RunnerBase as _RunnerBase
 
@@ -819,6 +820,9 @@ class Runner(_RunnerBase):
             )
 
             # Create the dynamics object.
+            system, dynamics_kwargs = _prepare_ml_dynamics(
+                system, dynamics_kwargs, self._ml
+            )
             dynamics = system.dynamics(**dynamics_kwargs)
 
             # Write the OpenMM XML file to the output directory.
@@ -957,6 +961,9 @@ class Runner(_RunnerBase):
         )
 
         # Create the dynamics object.
+        system, dynamics_kwargs = _prepare_ml_dynamics(
+            system, dynamics_kwargs, self._ml
+        )
         dynamics = system.dynamics(**dynamics_kwargs)
         window.dynamics = dynamics
 
@@ -1667,6 +1674,9 @@ class Runner(_RunnerBase):
 
         try:
             # Create a dynamics object.
+            system, dynamics_kwargs = _prepare_ml_dynamics(
+                system, dynamics_kwargs, self._ml
+            )
             dynamics = system.dynamics(**dynamics_kwargs)
 
             # Pre-equilibrate the water before minimising, so that a dry pocket

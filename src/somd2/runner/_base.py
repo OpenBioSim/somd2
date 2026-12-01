@@ -190,6 +190,8 @@ class RunnerBase:
                 msg = "'ml_model' isn't supported with GCMC."
             elif any(scale != 1.0 for scale in rest2_scale):
                 msg = "'ml_model' isn't supported with REST2."
+            elif self._config.swap_end_states:
+                msg = "'ml_model' isn't supported with 'swap_end_states'."
             elif self._config.platform != "cuda":
                 msg = "'ml_model' requires the CUDA platform."
 
@@ -1602,6 +1604,11 @@ class RunnerBase:
             self._dynamics_kwargs["schedule"] = self._dynamics_kwargs[
                 "schedule"
             ].reverse()
+
+        # The options used to create an ML engine wherever dynamics are created.
+        from .._utils._ml import ml_options
+
+        self._ml = ml_options(self._config, self._ml_mol_num)
 
     def _limit_sire_threads(self):
         """

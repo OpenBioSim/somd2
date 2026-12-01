@@ -34,6 +34,7 @@ import sire as _sr
 from somd2 import _logger
 
 from .._utils import _lam_sym
+from .._utils._ml import prepare_ml_dynamics as _prepare_ml_dynamics
 
 from ._adaptive import WindowRanker as _WindowRanker
 from ._adaptive import cold_rate as _cold_rate
@@ -314,6 +315,7 @@ class RepexRunner(_RunnerBase):
                 gpu_devices=self._gpu_devices,
                 strided=self._is_strided,
                 virtual_sites=self._virtual_sites,
+                ml=self._ml,
             )
 
         else:
@@ -402,6 +404,7 @@ class RepexRunner(_RunnerBase):
                 gpu_devices=self._gpu_devices,
                 strided=self._is_strided,
                 virtual_sites=self._virtual_sites,
+                ml=self._ml,
             )
 
         # Log the GCMC sphere centre for each replica. This uses the stored
@@ -1814,6 +1817,9 @@ class RepexRunner(_RunnerBase):
         dynamics_kwargs.update(overrides)
 
         # Create the new dynamics object.
+        system, dynamics_kwargs = _prepare_ml_dynamics(
+            system, dynamics_kwargs, self._ml
+        )
         dynamics = system.dynamics(**dynamics_kwargs)
 
         # Reset the GCMC water state. The dynamics object is created from the
