@@ -745,8 +745,11 @@ class RunnerBase:
     def _set_ml_molecule(self, ion_indices):
         """
         Find the perturbable molecule whose intramolecular energy comes from the
-        ML model, i.e. the one that isn't an alchemical ion, and add the stages
-        that switch its electrostatic embedding to the lambda schedule.
+        ML model, i.e. the one that isn't an alchemical ion, and create the
+        lambda schedule for the dynamics with the stages that switch its
+        electrostatic embedding. The configured schedule is left unchanged, so
+        that the stages aren't added again when a run is started from the
+        config file it writes.
 
         Parameters
         ----------
@@ -755,6 +758,7 @@ class RunnerBase:
             The indices of the alchemical ions among the perturbable molecules.
         """
         self._ml_mol_num = None
+        self._ml_schedule = None
 
         if self._config.ml_model is None:
             return
@@ -778,7 +782,7 @@ class RunnerBase:
         if self._config.ml_embedding == "electrostatic":
             from .._utils._schedules import ml_embedding_stages
 
-            self._config._lambda_schedule = ml_embedding_stages(
+            self._ml_schedule = ml_embedding_stages(
                 self._config._lambda_schedule, ml_idx, len(perturbable)
             )
             _logger.info(
@@ -1559,7 +1563,11 @@ class RunnerBase:
             "perturbable_constraint": self._config.perturbable_constraint,
             "pressure": self._config.pressure if self._has_water else None,
             "restraints": self._config.restraints,
-            "schedule": self._config.lambda_schedule,
+            "schedule": (
+                self._ml_schedule
+                if self._ml_schedule is not None
+                else self._config.lambda_schedule
+            ),
             "surface_tension": self._config.surface_tension,
             "timestep": self._config.timestep,
             "vacuum": not self._has_space,

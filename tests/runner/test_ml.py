@@ -19,7 +19,8 @@ has_cuda = "CUDA_VISIBLE_DEVICES" in os.environ
 def test_ml_molecule(ethane_methanol, ml_embedding):
     """
     The ML molecule is found, and electrostatic embedding adds the stages that
-    switch it to the lambda schedule.
+    switch it to the lambda schedule of the dynamics, but not to the configured
+    schedule, which is written to the config file.
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         config = Config(
@@ -32,7 +33,9 @@ def test_ml_molecule(ethane_methanol, ml_embedding):
 
         assert runner._ml_mol_num == ethane_methanol[0].number()
 
-        schedule = runner._config.lambda_schedule
+        assert runner._config.lambda_schedule.get_stages() == ["morph"]
+
+        schedule = runner._dynamics_kwargs["schedule"]
 
         if ml_embedding == "electrostatic":
             assert schedule.get_stages() == ["embedding_off", "morph", "embedding_on"]
@@ -40,6 +43,35 @@ def test_ml_molecule(ethane_methanol, ml_embedding):
         else:
             assert schedule.get_stages() == ["morph"]
             assert not schedule.has_molecule_schedule(0)
+
+
+@pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
+def test_ml_custom_schedule_config(ethane_methanol):
+    """
+    A run started from the config file written by a run with electrostatic
+    embedding and a custom schedule has the embedding stages only once.
+    """
+    from sire.cas import LambdaSchedule
+
+    schedule = LambdaSchedule.standard_morph()
+    schedule.add_charge_scale_stages()
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        config = Config(
+            platform="cuda",
+            output_directory=tmpdir,
+            lambda_schedule=schedule,
+            ml_model="ani2x",
+            ml_embedding="electrostatic",
+        )
+        runner = Runner(ethane_methanol, config)
+        stages = runner._dynamics_kwargs["schedule"].get_stages()
+
+        config = Config.from_yaml(str(Path(tmpdir) / "config.yaml"))
+        config.overwrite = True
+        runner = Runner(ethane_methanol, config)
+
+        assert runner._dynamics_kwargs["schedule"].get_stages() == stages
 
 
 @pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
