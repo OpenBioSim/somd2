@@ -783,7 +783,10 @@ class RunnerBase:
             from .._utils._schedules import ml_embedding_stages
 
             self._ml_schedule = ml_embedding_stages(
-                self._config._lambda_schedule, ml_idx, len(perturbable)
+                self._config._lambda_schedule,
+                ml_idx,
+                len(perturbable),
+                self._config.ml_embedding_fraction,
             )
             _logger.info(
                 "Added stages that switch the electrostatic embedding of the ML "

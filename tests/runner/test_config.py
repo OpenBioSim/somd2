@@ -139,6 +139,7 @@ def test_ml_options():
     assert config.ml_embedding == "mechanical"
     assert math.isclose(config.ml_cutoff.to(sr.units.angstrom), 7.5)
     assert config.ml_switch_width == 0.2
+    assert config.ml_embedding_fraction == 0.1
     assert config.ml_cuda_graph is True
 
     config = Config(ml_model="ANI2x", ml_embedding="Electrostatic")
@@ -176,6 +177,10 @@ def test_ml_options():
 
     with pytest.raises(TypeError):
         Config(ml_switch_width=True)
+
+    for fraction in (0.0, 0.5):
+        with pytest.raises(ValueError, match="between 0 and 0.5"):
+            Config(ml_embedding_fraction=fraction)
 
 
 def test_ml_unsupported_options(ethane_methanol):

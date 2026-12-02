@@ -270,6 +270,7 @@ class Config:
         ml_embedding="mechanical",
         ml_cutoff="7.5 A",
         ml_switch_width=0.2,
+        ml_embedding_fraction=0.1,
         ml_cuda_graph=True,
     ):
         """
@@ -904,6 +905,11 @@ class Config:
             before 'ml_cutoff', as a fraction of the cutoff, for the electrostatic
             embedding of a standard ML model.
 
+        ml_embedding_fraction: float
+            The fraction of the lambda range taken by each of the stages that
+            switch the electrostatic embedding off and on, with "electrostatic"
+            embedding. The alchemical stages take the rest.
+
         ml_cuda_graph: bool
             Whether to capture the ML model in a CUDA graph. If the model can't
             be captured, a warning is raised and it runs without a graph.
@@ -1029,6 +1035,7 @@ class Config:
         self.ml_embedding = ml_embedding
         self.ml_cutoff = ml_cutoff
         self.ml_switch_width = ml_switch_width
+        self.ml_embedding_fraction = ml_embedding_fraction
         self.ml_cuda_graph = ml_cuda_graph
         self.write_config = write_config
         self.overwrite = overwrite
@@ -3800,6 +3807,24 @@ class Config:
             raise ValueError("'ml_switch_width' must be between 0 and 1")
 
         self._ml_switch_width = ml_switch_width
+
+    @property
+    def ml_embedding_fraction(self):
+        return self._ml_embedding_fraction
+
+    @ml_embedding_fraction.setter
+    def ml_embedding_fraction(self, ml_embedding_fraction):
+        if isinstance(ml_embedding_fraction, bool) or not isinstance(
+            ml_embedding_fraction, (int, float)
+        ):
+            raise TypeError("'ml_embedding_fraction' must be of type 'float'")
+
+        ml_embedding_fraction = float(ml_embedding_fraction)
+
+        if not 0.0 < ml_embedding_fraction < 0.5:
+            raise ValueError("'ml_embedding_fraction' must be between 0 and 0.5")
+
+        self._ml_embedding_fraction = ml_embedding_fraction
 
     @property
     def ml_cuda_graph(self):

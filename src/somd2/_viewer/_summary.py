@@ -221,6 +221,7 @@ def vacuum_settings(config, ignore):
         "ml_embedding",
         "ml_cutoff",
         "ml_switch_width",
+        "ml_embedding_fraction",
     }
     return _settings(config, _leg_specific(config) | set(ignore) | no_water)
 

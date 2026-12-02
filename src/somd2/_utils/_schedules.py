@@ -518,15 +518,15 @@ def windowed_torsions(schedule, start, end):
     return s
 
 
-def ml_embedding_stages(schedule, ml_idx, num_perturbable):
+def ml_embedding_stages(schedule, ml_idx, num_perturbable, fraction):
     """
     Return a copy of a lambda schedule with stages either side of its existing
     stages that switch the electrostatic embedding of the ML molecule off and
     on, so that the existing stages use mechanical embedding. The ML molecule's
     charges are scaled to zero in these stages, since the embedding replaces
     them, while those of other perturbable molecules, e.g. alchemical ions, are
-    held at their end-state values. The stages take the same fraction of lambda
-    in the schedule of every molecule.
+    held at their end-state values. Each stage takes the given fraction of
+    lambda in the schedule of every molecule.
 
     Parameters
     ----------
@@ -540,13 +540,22 @@ def ml_embedding_stages(schedule, ml_idx, num_perturbable):
     num_perturbable : int
         The number of perturbable molecules.
 
+    fraction : float
+        The fraction of lambda taken by each of the embedding stages.
+
     Returns
     -------
 
     schedule : sire.legacy.CAS.LambdaSchedule
         The modified lambda schedule.
     """
-    from sire.qm import add_embedding_stages
+    from sire.qm import add_embedding_stages as _add_embedding_stages
+
+    def add_embedding_stages(schedule, **kwargs):
+        weight = sum(schedule.get_stage_weights()) or 1.0
+        _add_embedding_stages(schedule, **kwargs)
+        for stage in ("embedding_off", "embedding_on"):
+            schedule.set_stage_weight(stage, fraction * weight / (1 - 2 * fraction))
 
     s = schedule.clone()
 
