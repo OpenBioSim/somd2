@@ -52,6 +52,7 @@ Changelog
 * Log the per-window GCMC, terminal flip and dynamics messages of replica exchange runs at debug level, rather than info, reducing the size of the log by around 30 times. Progress is still logged once per cycle [#298](https://github.com/OpenBioSim/somd2/pull/298).
 * Fixed an `IndexError` when querying GPU memory if OpenCL enumerates fewer devices than the requested device index, allowing fallback to `pynvml` [#301](https://github.com/OpenBioSim/somd2/pull/301).
 * Pair the free and vacuum legs of relative perturbations in `somd2-view` and `somd2-summary` to give relative hydration free energies, which were previously only reported for absolute perturbations [#304](https://github.com/OpenBioSim/somd2/pull/304).
+* Log the number of atoms and virtual sites in the input system, and the Boresch restraint generated for ABFE bound legs [#307](https://github.com/OpenBioSim/somd2/pull/307).
 
 [2026.2.0](https://github.com/openbiosim/somd2/compare/2026.1.0...2026.2.0) - Sep 2026
 --------------------------------------------------------------------------------------

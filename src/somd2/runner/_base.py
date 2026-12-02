@@ -63,6 +63,7 @@ class RunnerBase:
         """
         self._load_system(system)
         self._set_config(config)
+        self._log_system_size()
         self._check_inputs()
 
         # The system is fully prepared before the reference copy is stored and
@@ -108,6 +109,22 @@ class RunnerBase:
                 raise IOError(msg)
         else:
             self._system = system.clone()
+
+    def _log_system_size(self):
+        """
+        Log the number of atoms and virtual sites in the input system.
+        """
+        try:
+            num_virtual_sites = sum(
+                mol.property("n_virtual_sites").as_integer()
+                for mol in self._system.molecules("property n_virtual_sites")
+            )
+        except KeyError:
+            num_virtual_sites = 0
+        _logger.info(
+            f"System contains {self._system.num_atoms()} atoms and "
+            f"{num_virtual_sites} virtual sites."
+        )
 
     def _set_config(self, config):
         """
@@ -1768,6 +1785,9 @@ class RunnerBase:
             msg = f"Unable to generate Boresch restraint for ABFE simulation: {e}"
             _logger.error(msg)
             raise RuntimeError(msg)
+
+        for restraint in restraints:
+            _logger.info(f"Boresch restraint: {restraint}")
 
         self._dynamics_kwargs["restraints"] = (
             self._dynamics_kwargs["restraints"] or []
