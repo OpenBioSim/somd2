@@ -101,10 +101,10 @@ def test_ml_electrostatic_alchemical_ion(ethane_methanol):
         # lambda, ML charge scale in state 0 and 1, ion charge state
         expected = (
             (0.0, (0.0, 0.0), 0),
-            (1 / 6, (0.5, 0.0), 0),
-            (1 / 3, (1.0, 0.0), 0),
-            (2 / 3, (0.0, 1.0), 1),
-            (5 / 6, (0.0, 0.5), 1),
+            (0.05, (0.5, 0.0), 0),
+            (0.1, (1.0, 0.0), 0),
+            (0.9, (0.0, 1.0), 1),
+            (0.95, (0.0, 0.5), 1),
             (1.0, (0.0, 0.0), 1),
         )
 
@@ -114,6 +114,35 @@ def test_ml_electrostatic_alchemical_ion(ethane_methanol):
                 assert charge(idx) == pytest.approx(scale0 * q0 + scale1 * q1, abs=1e-6)
             for idx, q in ion.items():
                 assert charge(idx) == pytest.approx(q[state], abs=1e-6)
+
+
+@pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
+@pytest.mark.parametrize("lambda_schedule", ["annihilate", "decouple"])
+def test_ml_electrostatic_decoupled(ethane_methanol, lambda_schedule):
+    """
+    With electrostatic embedding, the embedding is only switched on at lambda = 0
+    when the ML molecule is decoupled from its environment at lambda = 1.
+    """
+    import sire as sr
+
+    mols = sr.morph.extract_perturbed(ethane_methanol)
+    mol = sr.morph.decouple(mols[0], as_new_molecule=False)
+    mols.update(mol)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        config = Config(
+            platform="cuda",
+            output_directory=tmpdir,
+            ml_model="ani2x",
+            ml_embedding="electrostatic",
+            lambda_schedule=lambda_schedule,
+        )
+        runner = Runner(mols, config)
+
+        schedule = runner._ml_schedule
+        assert schedule.get_stages() == ["embedding_off", "decharge", lambda_schedule]
+        assert schedule.morph("qmff", "embed", 1.0, 1.0, 0.0) == pytest.approx(1.0)
+        assert schedule.morph("qmff", "embed", 1.0, 1.0, 1.0) == pytest.approx(0.0)
 
 
 @pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
