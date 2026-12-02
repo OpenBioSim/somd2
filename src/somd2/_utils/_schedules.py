@@ -518,7 +518,7 @@ def windowed_torsions(schedule, start, end):
     return s
 
 
-def ml_embedding_stages(schedule, ml_idx, num_perturbable, fraction):
+def ml_embedding_stages(schedule, ml_idx, num_perturbable, fraction, decoupled=False):
     """
     Return a copy of a lambda schedule with stages either side of its existing
     stages that switch the electrostatic embedding of the ML molecule off and
@@ -526,7 +526,9 @@ def ml_embedding_stages(schedule, ml_idx, num_perturbable, fraction):
     charges are scaled to zero in these stages, since the embedding replaces
     them, while those of other perturbable molecules, e.g. alchemical ions, are
     held at their end-state values. Each stage takes the given fraction of
-    lambda in the schedule of every molecule.
+    lambda in the schedule of every molecule. If the ML molecule is decoupled
+    from its environment at lambda = 1, only the stage that switches the
+    embedding off is added.
 
     Parameters
     ----------
@@ -543,6 +545,9 @@ def ml_embedding_stages(schedule, ml_idx, num_perturbable, fraction):
     fraction : float
         The fraction of lambda taken by each of the embedding stages.
 
+    decoupled : bool, optional
+        Whether the ML molecule is decoupled from its environment at lambda = 1.
+
     Returns
     -------
 
@@ -551,11 +556,17 @@ def ml_embedding_stages(schedule, ml_idx, num_perturbable, fraction):
     """
     from sire.qm import add_embedding_stages as _add_embedding_stages
 
+    stages = ["embedding_off"] if decoupled else ["embedding_off", "embedding_on"]
+
     def add_embedding_stages(schedule, **kwargs):
         weight = sum(schedule.get_stage_weights()) or 1.0
         _add_embedding_stages(schedule, **kwargs)
-        for stage in ("embedding_off", "embedding_on"):
-            schedule.set_stage_weight(stage, fraction * weight / (1 - 2 * fraction))
+        if decoupled:
+            schedule.remove_stage("embedding_on")
+        for stage in stages:
+            schedule.set_stage_weight(
+                stage, fraction * weight / (1 - len(stages) * fraction)
+            )
 
     s = schedule.clone()
 

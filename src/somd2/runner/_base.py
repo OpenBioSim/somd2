@@ -782,16 +782,24 @@ class RunnerBase:
         if self._config.ml_embedding == "electrostatic":
             from .._utils._schedules import ml_embedding_stages
 
+            decoupled = self._is_abfe_schedule
             self._ml_schedule = ml_embedding_stages(
                 self._config._lambda_schedule,
                 ml_idx,
                 len(perturbable),
                 self._config.ml_embedding_fraction,
+                decoupled=decoupled,
             )
-            _logger.info(
-                "Added stages that switch the electrostatic embedding of the ML "
-                "molecule off and on at either end of the lambda schedule."
-            )
+            if decoupled:
+                _logger.info(
+                    "Added a stage that switches the electrostatic embedding of the "
+                    "ML molecule off at the start of the lambda schedule."
+                )
+            else:
+                _logger.info(
+                    "Added stages that switch the electrostatic embedding of the ML "
+                    "molecule off and on at either end of the lambda schedule."
+                )
 
     def _set_schedule(self, pert_idxs, ion_indices):
         """
@@ -846,13 +854,7 @@ class RunnerBase:
 
             schedule = self._config._lambda_schedule
             schedule_name = self._config._lambda_schedule_name
-
-            # Also match ABFE schedules passed as objects, e.g. from decouple().
-            is_abfe = schedule_name in ("annihilate", "decouple") or (
-                schedule_name is None
-                and schedule.get_stages()
-                in (["decharge", "annihilate"], ["decharge", "decouple"])
-            )
+            is_abfe = self._is_abfe_schedule
 
             if is_abfe:
                 from .._utils._schedules import (
@@ -1821,6 +1823,19 @@ class RunnerBase:
             self._config._lambda_schedule_name in ("annihilate", "decouple")
             and self._has_protein
             and self._has_water
+        )
+
+    @property
+    def _is_abfe_schedule(self):
+        """
+        Whether the lambda schedule decouples or annihilates the perturbable
+        molecule, including ABFE schedules passed as objects, e.g. from decouple().
+        """
+        schedule_name = self._config._lambda_schedule_name
+        return schedule_name in ("annihilate", "decouple") or (
+            schedule_name is None
+            and self._config._lambda_schedule.get_stages()
+            in (["decharge", "annihilate"], ["decharge", "decouple"])
         )
 
     @property

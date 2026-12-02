@@ -85,3 +85,23 @@ def test_ml_embedding_stages_fraction():
     for sched in (s, s.get_molecule_schedule(0)):
         for lam, embed in zip(lambdas, expected_embed):
             assert sched.morph("qmff", "embed", 1.0, 1.0, lam) == pytest.approx(embed)
+
+
+def test_ml_embedding_stages_decoupled():
+    """Only the stage that switches the embedding off is added for decoupling."""
+    from somd2._utils._schedules import decouple
+
+    q0 = 0.4
+
+    s = ml_embedding_stages(decouple(), 0, 1, 0.1, decoupled=True)
+
+    assert s.get_stages() == ["embedding_off", "decharge", "decouple"]
+
+    ml = s.get_molecule_schedule(0)
+    lambdas = (0.0, 0.05, 0.1, 1.0)
+    expected_embed = (1.0, 0.5, 0.0, 0.0)
+    expected_ml = (0.0, 0.5 * q0, q0, 0.0)
+
+    for lam, embed, charge in zip(lambdas, expected_embed, expected_ml):
+        assert s.morph("qmff", "embed", 1.0, 1.0, lam) == pytest.approx(embed)
+        assert ml.morph("clj", "charge", q0, 0.0, lam) == pytest.approx(charge)

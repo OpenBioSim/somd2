@@ -894,8 +894,11 @@ class Config:
             With "mechanical", the MM charges are used throughout. With
             "electrostatic", stages are added to the lambda schedule that switch
             on electrostatic embedding at either end state, while the alchemical
-            stages use mechanical embedding. Electrostatic embedding requires a
-            standard model, or a TorchScript model that returns embedding energies.
+            stages use mechanical embedding. With the "annihilate" and "decouple"
+            schedules, it is only switched on at lambda = 0, since the molecule is
+            decoupled from its environment at lambda = 1. Electrostatic embedding
+            requires a standard model, or a TorchScript model that returns
+            embedding energies.
 
         ml_cutoff: str
             The cutoff for the electrostatic embedding of a standard ML model.
