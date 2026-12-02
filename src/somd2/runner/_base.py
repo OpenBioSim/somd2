@@ -90,6 +90,8 @@ class RunnerBase:
         # user's final choice of output directory is known.
         self._config._setup_output_directory()
 
+        self._log_system_size()
+
         # GCMC of solvent water is only well defined at constant volume.
         if self._config.gcmc and self._config.pressure is not None:
             _logger.info(
@@ -1155,6 +1157,22 @@ class RunnerBase:
             for restraint in self._config.restraints or []
         )
 
+    def _log_system_size(self):
+        """
+        Log the number of atoms and virtual sites in the input system.
+        """
+        try:
+            num_virtual_sites = sum(
+                mol.property("n_virtual_sites").as_integer()
+                for mol in self._system.molecules("property n_virtual_sites")
+            )
+        except KeyError:
+            num_virtual_sites = 0
+        _logger.info(
+            f"System contains {self._system.num_atoms()} atoms and "
+            f"{num_virtual_sites} virtual sites."
+        )
+
     def _add_boresch_restraint(self, device=None):
         """
         Generate a Boresch restraint for an ABFE bound leg with no user-supplied
@@ -1177,6 +1195,9 @@ class RunnerBase:
             msg = f"Unable to generate Boresch restraint for ABFE simulation: {e}"
             _logger.error(msg)
             raise RuntimeError(msg)
+
+        for restraint in restraints:
+            _logger.info(f"Boresch restraint: {restraint}")
 
         self._dynamics_kwargs["restraints"] = (
             self._dynamics_kwargs["restraints"] or []
