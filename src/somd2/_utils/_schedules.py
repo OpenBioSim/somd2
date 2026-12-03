@@ -522,9 +522,9 @@ def ml_embedding_stages(schedule, num_perturbable, fraction, decoupled=False):
     """
     Return a copy of a lambda schedule with stages either side of its existing
     stages that switch the electrostatic embedding of the ML molecule off and
-    on, so that the existing stages use mechanical embedding. Sire scales the
-    MM charges of the ML atoms to zero in these stages, since the embedding
-    replaces them, while all other levers are held at their end-state values.
+    on, so that the existing stages use mechanical embedding. In these stages
+    Sire replaces the MM electrostatics between the ML and MM atoms with the
+    embedding, while all other levers are held at their end-state values.
     Each stage takes the given fraction of lambda in the schedule of every
     molecule. If the ML molecule is decoupled from its environment at lambda
     = 1, only the stage that switches the embedding off is added.
