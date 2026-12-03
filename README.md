@@ -430,166 +430,6 @@ nonbonded force. To keep cuPotential's integrator for such perturbations, use
 `--perturbable-constraint h_bonds_not_perturbed`, which leaves the bonds to
 perturbed hydrogens unconstrained.
 
-<a id="ml-potentials"></a>
-
-## 🧠 ML potentials
-
-SOMD2 can replace the force field with a machine learning (ML) potential for
-the intramolecular energy of the perturbable molecule, for relative and
-absolute free energies. The energy at λ is then
-
-```
-E(λ) = (1 - λ) E_ML(A) + λ E_ML(B) + E_MM(λ)
-```
-
-where `E_ML(A)` and `E_ML(B)` are the ML energies of the two end states of the
-perturbable molecule, each evaluated on the atoms that are real in that state,
-and `E_MM(λ)` is the MM energy of everything else, including the interactions
-between the perturbable molecule and its environment, which are perturbed with
-the usual soft-core potentials and λ schedules. The MM angle, torsion and
-intramolecular non-bonded terms between real atoms are removed in each end
-state, while those that hold the ghost atoms in place are kept. The bonds are
-kept, so that bonds to hydrogen are constrained as for an MM simulation, but
-those between real atoms have no energy.
-
-To use a standard model, e.g. ANI-2x:
-
-```
-somd2 perturbable_system.bss --ml-model ani2x
-```
-
-The standard models are `ani2x`, and `mace-off23-small`, `mace-off23-medium`
-and `mace-off23-large`. They need
-[emle-engine](https://github.com/chemle/emle-engine), and MACE also needs
-`mace-torch`. ML potentials require a Linux version of Sire built with the
-OpenMM CUDA platform, the CUDA platform, and aren't yet supported with GCMC,
-REST2 or `--swap-end-states`. The model is captured in a CUDA graph unless
-`--no-ml-cuda-graph` is used. For the best performance, set
-`SIRE_SHARED_CUDA_CONTEXT=1` before running SOMD2, so that OpenMM shares
-PyTorch's CUDA context.
-
-### Embedding
-
-By default the perturbable molecule interacts electrostatically with its
-environment through its MM charges, i.e. mechanical embedding. With
-`--ml-embedding electrostatic`, the EMLE models, i.e. all but those from a
-[factory](#custom-models), use
-[EMLE](https://github.com/chemle/emle-engine) electrostatic embedding at the
-end states:
-
-```
-somd2 perturbable_system.bss --ml-model ani2x --ml-embedding electrostatic
-```
-
-Switching on the electrostatic embedding of appearing atoms while their
-Lennard-Jones interactions are soft would let solvent atoms overlap them, so
-instead a stage is added at either end of the λ schedule. In the first stage,
-λ = 0 is the reference state with electrostatic embedding and no MM charges on
-the perturbable molecule, and the embedding is switched off while its MM charges
-are switched on. The original stages then use mechanical embedding, and a last
-stage switches the electrostatic embedding back on in the perturbed state. Each
-of these stages takes the fraction of the λ range set by
-`--ml-embedding-fraction`, 0.1 by default, and the original stages take the
-rest. Use enough λ windows to sample them, since the change from mechanical to
-electrostatic embedding can be large. With the `annihilate` and `decouple`
-schedules, only the first stage is added, since the molecule is decoupled from
-its environment at λ = 1. The `--ml-cutoff` and `--ml-switch-width` options set
-the cutoff for the embedding, and the width of the region in which the MM
-charges are switched off before it, as a fraction of the cutoff.
-
-### Model files
-
-`--ml-model` can also be the path to a model file. A MACE model file, with the
-`.model` extension, is used in the same way as the MACE-OFF models. The EMLE
-model that `ani2x` and MACE models use for electrostatic embedding can be set
-with `--ml-emle-model`:
-
-```
-somd2 perturbable_system.bss --ml-model mace.model --ml-emle-model emle.mat --ml-embedding electrostatic
-```
-
-Any other file is loaded as a
-[TorchScript](https://pytorch.org/docs/stable/jit.html) EMLE model, e.g. one
-saved with:
-
-```python
-import torch
-from emle.models import ANI2xEMLE
-
-torch.jit.save(torch.jit.script(ANI2xEMLE(emle_model="emle.mat")), "model.pt")
-```
-
-### Custom models
-
-`--ml-model` can also be a factory, `file.py:function` or `module:function`,
-where `function` takes a PyTorch device and returns the model on that device.
-SOMD2 imports it and creates a model for each λ window on its GPU. The model is
-called once per step with both end states of the perturbable molecule as a
-batch, with the arguments:
-
-- `numbers`: the atomic numbers of the atoms of the perturbable molecule, with
-  shape `(2, N)`. Ghost atoms have an atomic number of zero, and the model must
-  ignore them.
-- `charges_mm`: the charges of the MM atoms in each end state, e.g. of
-  alchemical ions, in units of the electron charge, with shape `(2, M)`.
-- `xyz_qm`: the positions of the atoms of the perturbable molecule in Ångström,
-  with shape `(2, N, 3)`.
-- `xyz_mm`: the positions of the MM atoms in Ångström, with shape `(2, M, 3)`.
-  With mechanical embedding there are no MM atoms, so `M` is zero. Otherwise
-  every MM atom is passed, so the model must apply its own cutoff, and re-image
-  the MM atoms around the perturbable molecule.
-- `cell`: the periodic box vectors in Ångström, with shape `(3, 3)`, or `None`
-  for a system that isn't periodic.
-
-It returns the energy of each end state in kJ/mol, differentiable with respect
-to the positions: either the energies with shape `(2,)`, or, for electrostatic
-embedding, the in vacuo energies followed by one or more rows of embedding
-energies, with shape `(K, 2)`. SOMD2 computes the forces from these. The model
-is also called once for each element with a single atom at the origin and no MM
-atoms, and the sum of these energies over each end state's real atoms is
-subtracted from its energy, which only shifts the free energy by a constant that
-cancels between the legs of a free energy cycle. To be captured in a CUDA graph,
-the model must not synchronise with the host, e.g. by calling `.item()`. Unlike
-the EMLE models, a model from a factory isn't passed the total charge of each
-end state.
-
-For example, a factory for ANI-2x from
-[TorchANI](https://github.com/aiqm/torchani) with mechanical embedding, saved
-as `ani2x.py`:
-
-```python
-import torch
-import torchani
-
-
-class ANI2x(torch.nn.Module):
-    """ANI-2x for the end states of a perturbable molecule, in kJ/mol."""
-
-    def __init__(self):
-        super().__init__()
-        self._model = torchani.models.ANI2x(periodic_table_index=True)
-
-    def forward(self, numbers, charges_mm, xyz_qm, xyz_mm, cell=None):
-        # TorchANI marks padding atoms, here the ghost atoms, with -1.
-        species = torch.where(numbers > 0, numbers, -1)
-        energies = self._model((species, xyz_qm.float())).energies
-        return 2625.499639479 * energies.double()
-
-
-def create(device):
-    return ANI2x().to(device)
-```
-
-which is then used with:
-
-```
-somd2 perturbable_system.bss --ml-model ani2x.py:create
-```
-
-The ML model is the only thing that holds the real atoms of the perturbable
-molecule together, apart from the constraints on bonds to hydrogen, so it must
-be a full intramolecular potential.
-
 <a id="replica-exchange"></a>
 
 ## 🔁 Replica exchange
@@ -1113,6 +953,166 @@ somd2 perturbable_system.bss --coalchemical-restraint-dist "10 A"
 > These restraints are *added* to any others in use. Restraints passed via the
 > Python API, and those generated automatically for the ABFE and ring-breaking
 > schedules described above, are all retained.
+
+<a id="ml-potentials"></a>
+
+## 🧠 ML potentials
+
+SOMD2 can replace the force field with a machine learning (ML) potential for
+the intramolecular energy of the perturbable molecule, for relative and
+absolute free energies. The energy at λ is then
+
+```
+E(λ) = (1 - λ) E_ML(A) + λ E_ML(B) + E_MM(λ)
+```
+
+where `E_ML(A)` and `E_ML(B)` are the ML energies of the two end states of the
+perturbable molecule, each evaluated on the atoms that are real in that state,
+and `E_MM(λ)` is the MM energy of everything else, including the interactions
+between the perturbable molecule and its environment, which are perturbed with
+the usual soft-core potentials and λ schedules. The MM angle, torsion and
+intramolecular non-bonded terms between real atoms are removed in each end
+state, while those that hold the ghost atoms in place are kept. The bonds are
+kept, so that bonds to hydrogen are constrained as for an MM simulation, but
+those between real atoms have no energy.
+
+To use a standard model, e.g. ANI-2x:
+
+```
+somd2 perturbable_system.bss --ml-model ani2x
+```
+
+The standard models are `ani2x`, and `mace-off23-small`, `mace-off23-medium`
+and `mace-off23-large`. They need
+[emle-engine](https://github.com/chemle/emle-engine), and MACE also needs
+`mace-torch`. ML potentials require a Linux version of Sire built with the
+OpenMM CUDA platform, the CUDA platform, and aren't yet supported with GCMC,
+REST2 or `--swap-end-states`. The model is captured in a CUDA graph unless
+`--no-ml-cuda-graph` is used. For the best performance, set
+`SIRE_SHARED_CUDA_CONTEXT=1` before running SOMD2, so that OpenMM shares
+PyTorch's CUDA context.
+
+### Embedding
+
+By default the perturbable molecule interacts electrostatically with its
+environment through its MM charges, i.e. mechanical embedding. With
+`--ml-embedding electrostatic`, the EMLE models, i.e. all but those from a
+[factory](#custom-models), use
+[EMLE](https://github.com/chemle/emle-engine) electrostatic embedding at the
+end states:
+
+```
+somd2 perturbable_system.bss --ml-model ani2x --ml-embedding electrostatic
+```
+
+Switching on the electrostatic embedding of appearing atoms while their
+Lennard-Jones interactions are soft would let solvent atoms overlap them, so
+instead a stage is added at either end of the λ schedule. In the first stage,
+λ = 0 is the reference state with electrostatic embedding and no MM charges on
+the perturbable molecule, and the embedding is switched off while its MM charges
+are switched on. The original stages then use mechanical embedding, and a last
+stage switches the electrostatic embedding back on in the perturbed state. Each
+of these stages takes the fraction of the λ range set by
+`--ml-embedding-fraction`, 0.1 by default, and the original stages take the
+rest. Use enough λ windows to sample them, since the change from mechanical to
+electrostatic embedding can be large. With the `annihilate` and `decouple`
+schedules, only the first stage is added, since the molecule is decoupled from
+its environment at λ = 1. The `--ml-cutoff` and `--ml-switch-width` options set
+the cutoff for the embedding, and the width of the region in which the MM
+charges are switched off before it, as a fraction of the cutoff.
+
+### Model files
+
+`--ml-model` can also be the path to a model file. A MACE model file, with the
+`.model` extension, is used in the same way as the MACE-OFF models. The EMLE
+model that `ani2x` and MACE models use for electrostatic embedding can be set
+with `--ml-emle-model`:
+
+```
+somd2 perturbable_system.bss --ml-model mace.model --ml-emle-model emle.mat --ml-embedding electrostatic
+```
+
+Any other file is loaded as a
+[TorchScript](https://pytorch.org/docs/stable/jit.html) EMLE model, e.g. one
+saved with:
+
+```python
+import torch
+from emle.models import ANI2xEMLE
+
+torch.jit.save(torch.jit.script(ANI2xEMLE(emle_model="emle.mat")), "model.pt")
+```
+
+### Custom models
+
+`--ml-model` can also be a factory, `file.py:function` or `module:function`,
+where `function` takes a PyTorch device and returns the model on that device.
+SOMD2 imports it and creates a model for each λ window on its GPU. The model is
+called once per step with both end states of the perturbable molecule as a
+batch, with the arguments:
+
+- `numbers`: the atomic numbers of the atoms of the perturbable molecule, with
+  shape `(2, N)`. Ghost atoms have an atomic number of zero, and the model must
+  ignore them.
+- `charges_mm`: the charges of the MM atoms in each end state, e.g. of
+  alchemical ions, in units of the electron charge, with shape `(2, M)`.
+- `xyz_qm`: the positions of the atoms of the perturbable molecule in Ångström,
+  with shape `(2, N, 3)`.
+- `xyz_mm`: the positions of the MM atoms in Ångström, with shape `(2, M, 3)`.
+  With mechanical embedding there are no MM atoms, so `M` is zero. Otherwise
+  every MM atom is passed, so the model must apply its own cutoff, and re-image
+  the MM atoms around the perturbable molecule.
+- `cell`: the periodic box vectors in Ångström, with shape `(3, 3)`, or `None`
+  for a system that isn't periodic.
+
+It returns the energy of each end state in kJ/mol, differentiable with respect
+to the positions: either the energies with shape `(2,)`, or, for electrostatic
+embedding, the in vacuo energies followed by one or more rows of embedding
+energies, with shape `(K, 2)`. SOMD2 computes the forces from these. The model
+is also called once for each element with a single atom at the origin and no MM
+atoms, and the sum of these energies over each end state's real atoms is
+subtracted from its energy, which only shifts the free energy by a constant that
+cancels between the legs of a free energy cycle. To be captured in a CUDA graph,
+the model must not synchronise with the host, e.g. by calling `.item()`. Unlike
+the EMLE models, a model from a factory isn't passed the total charge of each
+end state.
+
+For example, a factory for ANI-2x from
+[TorchANI](https://github.com/aiqm/torchani) with mechanical embedding, saved
+as `ani2x.py`:
+
+```python
+import torch
+import torchani
+
+
+class ANI2x(torch.nn.Module):
+    """ANI-2x for the end states of a perturbable molecule, in kJ/mol."""
+
+    def __init__(self):
+        super().__init__()
+        self._model = torchani.models.ANI2x(periodic_table_index=True)
+
+    def forward(self, numbers, charges_mm, xyz_qm, xyz_mm, cell=None):
+        # TorchANI marks padding atoms, here the ghost atoms, with -1.
+        species = torch.where(numbers > 0, numbers, -1)
+        energies = self._model((species, xyz_qm.float())).energies
+        return 2625.499639479 * energies.double()
+
+
+def create(device):
+    return ANI2x().to(device)
+```
+
+which is then used with:
+
+```
+somd2 perturbable_system.bss --ml-model ani2x.py:create
+```
+
+The ML model is the only thing that holds the real atoms of the perturbable
+molecule together, apart from the constraints on bonds to hydrogen, so it must
+be a full intramolecular potential.
 
 <a id="debugging-with-energy-components"></a>
 
