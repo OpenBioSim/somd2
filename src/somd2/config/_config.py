@@ -267,6 +267,7 @@ class Config:
         morse_soft_well_depth="50 kcal mol-1",
         morse_soft_force_constant="125 kcal mol-1 A-2",
         ml_model=None,
+        ml_emle_model=None,
         ml_embedding="mechanical",
         ml_cutoff="7.5 A",
         ml_switch_width=0.2,
@@ -884,10 +885,18 @@ class Config:
             energy of the perturbable molecule, interpolating between the ML
             energies of its end states. This is either the name of a standard
             model ("ani2x" or "mace-off23-small/medium/large", which need
-            emle-engine, and mace-torch for MACE), the path to a TorchScript
-            model for the end states of a perturbable molecule, or a factory,
-            "module:function" or "file.py:function", that is called with the
-            torch device and returns such a model. Requires the CUDA platform.
+            emle-engine, and mace-torch for MACE), the path to a MACE model
+            file (".model"), the path to a TorchScript EMLE model, or a
+            factory, "module:function" or "file.py:function", that is called
+            with the torch device and returns a model for the end states of a
+            perturbable molecule. All but the factory are EMLE models, which
+            are evaluated with the total charge of each end state. Requires
+            the CUDA platform.
+
+        ml_emle_model: str
+            The path to the EMLE model, e.g. "model.mat", for the electrostatic
+            embedding of "ani2x" or a MACE model. If None, the default EMLE
+            model is used.
 
         ml_embedding: str
             How the ML molecule interacts electrostatically with its environment.
@@ -897,16 +906,16 @@ class Config:
             stages use mechanical embedding. With the "annihilate" and "decouple"
             schedules, it is only switched on at lambda = 0, since the molecule is
             decoupled from its environment at lambda = 1. Electrostatic embedding
-            requires a standard model, or a TorchScript model that returns
+            requires an EMLE model, or a model from a factory that returns
             embedding energies.
 
         ml_cutoff: str
-            The cutoff for the electrostatic embedding of a standard ML model.
+            The cutoff for the electrostatic embedding of an EMLE model.
 
         ml_switch_width: float
             The width of the region over which the MM charges are switched off
             before 'ml_cutoff', as a fraction of the cutoff, for the electrostatic
-            embedding of a standard ML model.
+            embedding of an EMLE model.
 
         ml_embedding_fraction: float
             The fraction of the lambda range taken by each of the stages that
@@ -1035,6 +1044,7 @@ class Config:
         self.morse_soft_well_depth = morse_soft_well_depth
         self.morse_soft_force_constant = morse_soft_force_constant
         self.ml_model = ml_model
+        self.ml_emle_model = ml_emle_model
         self.ml_embedding = ml_embedding
         self.ml_cutoff = ml_cutoff
         self.ml_switch_width = ml_switch_width
@@ -3745,11 +3755,28 @@ class Config:
                     raise ValueError(
                         f"'ml_model' must be one of "
                         f"{', '.join(self._choices['ml_model'])}, the path to a "
-                        "TorchScript model, or a factory 'module:function' or "
-                        f"'file.py:function': {ml_model}"
+                        "MACE model or a TorchScript EMLE model, or a factory "
+                        f"'module:function' or 'file.py:function': {ml_model}"
                     )
 
         self._ml_model = ml_model
+
+    @property
+    def ml_emle_model(self):
+        return self._ml_emle_model
+
+    @ml_emle_model.setter
+    def ml_emle_model(self, ml_emle_model):
+        import os
+
+        if ml_emle_model is not None:
+            if not isinstance(ml_emle_model, str):
+                raise TypeError("'ml_emle_model' must be of type 'str'")
+
+            if not os.path.isfile(ml_emle_model):
+                raise ValueError(f"'ml_emle_model' file doesn't exist: {ml_emle_model}")
+
+        self._ml_emle_model = ml_emle_model
 
     @property
     def ml_embedding(self):

@@ -219,6 +219,7 @@ def vacuum_settings(config, ignore):
         "surface_tension",
         "use_dispersion_correction",
         "ml_embedding",
+        "ml_emle_model",
         "ml_cutoff",
         "ml_switch_width",
         "ml_embedding_fraction",

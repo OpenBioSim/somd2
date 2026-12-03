@@ -136,6 +136,7 @@ def test_ml_options():
 
     config = Config()
     assert config.ml_model is None
+    assert config.ml_emle_model is None
     assert config.ml_embedding == "mechanical"
     assert math.isclose(config.ml_cutoff.to(sr.units.angstrom), 7.5)
     assert config.ml_switch_width == 0.2
@@ -146,12 +147,19 @@ def test_ml_options():
     assert config.ml_model == "ani2x"
     assert config.ml_embedding == "electrostatic"
 
-    # A path to a TorchScript model is accepted.
-    with tempfile.NamedTemporaryFile(suffix=".pt") as f:
-        assert Config(ml_model=f.name).ml_model == f.name
+    # Paths to a MACE model, a TorchScript model and an EMLE model are accepted.
+    for suffix in (".model", ".pt"):
+        with tempfile.NamedTemporaryFile(suffix=suffix) as f:
+            assert Config(ml_model=f.name).ml_model == f.name
+
+    with tempfile.NamedTemporaryFile(suffix=".mat") as f:
+        assert Config(ml_emle_model=f.name).ml_emle_model == f.name
 
     with pytest.raises(ValueError, match="TorchScript"):
         Config(ml_model="not_a_model")
+
+    with pytest.raises(ValueError, match="doesn't exist"):
+        Config(ml_emle_model="missing_model.mat")
 
     # A factory in a file or an importable module is accepted.
     with tempfile.NamedTemporaryFile(suffix=".py") as f:
@@ -199,6 +207,22 @@ def test_ml_unsupported_options(ethane_methanol):
 
             with pytest.raises(ValueError, match=match):
                 Runner(ethane_methanol, config)
+
+    # The EMLE model is only used by ANI-2x and MACE models.
+    with (
+        tempfile.TemporaryDirectory() as tmpdir,
+        tempfile.NamedTemporaryFile(suffix=".mat") as emle,
+        tempfile.NamedTemporaryFile(suffix=".pt") as model,
+    ):
+        config = Config(
+            ml_model=model.name,
+            ml_emle_model=emle.name,
+            platform="cpu",
+            output_directory=tmpdir,
+        )
+
+        with pytest.raises(ValueError, match="'ml_emle_model' requires"):
+            Runner(ethane_methanol, config)
 
 
 def test_lambda_schedule_input_forms():

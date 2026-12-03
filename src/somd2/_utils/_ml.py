@@ -47,6 +47,7 @@ def ml_options(config, mol_num):
 
     return {
         "model": config.ml_model,
+        "emle_model": config.ml_emle_model,
         "embedding": config.ml_embedding,
         "cutoff": config.ml_cutoff,
         "switch_width": config.ml_switch_width,
@@ -55,10 +56,16 @@ def ml_options(config, mol_num):
     }
 
 
-def _create_model(name, device):
+def is_mace_model(name):
+    """Whether the ML model is a MACE model, by name or as a model file."""
+    return name.startswith("mace-off23") or name.endswith(".model")
+
+
+def _create_model(name, device, emle_model=None):
     """
-    Create a standard ML model by name, load a TorchScript model, or call a
-    factory, 'module:function' or 'file.py:function', on the given torch device.
+    Create a standard ML model by name, an EMLE model from a MACE model file,
+    load a TorchScript EMLE model, or call a factory, 'module:function' or
+    'file.py:function', on the given torch device.
     """
     import importlib
     import importlib.util
@@ -69,15 +76,26 @@ def _create_model(name, device):
     if name == "ani2x":
         from emle.models import ANI2xEMLE
 
-        return ANI2xEMLE(device=device, dense_aev=True)
+        return ANI2xEMLE(emle_model=emle_model, device=device, dense_aev=True)
 
-    if name.startswith("mace-off23"):
+    if is_mace_model(name):
         from emle.models import MACEEMLE
 
-        return MACEEMLE(mace_model=name, device=device)
+        return MACEEMLE(mace_model=name, emle_model=emle_model, device=device)
 
     if os.path.isfile(name):
-        return torch.jit.load(name, map_location=device)
+        model = torch.jit.load(name, map_location=device)
+        if not hasattr(model, "_is_emle"):
+            raise ValueError(
+                f"'ml_model' isn't a TorchScript EMLE model: {name}. Scripted EMLE "
+                "models need a version of emle-engine that keeps their '_is_emle' "
+                "attribute. Use a factory for other models."
+            )
+
+        # TorchScript's fuser fails to compile the EMLE models on CUDA.
+        torch._C._jit_set_texpr_fuser_enabled(False)
+
+        return model
 
     target, _, function = name.rpartition(":")
 
@@ -123,6 +141,8 @@ def prepare_ml_dynamics(system, dynamics_kwargs, ml):
     if ml is None:
         return system, dynamics_kwargs
 
+    import os
+
     import torch
 
     import sire as sr
@@ -130,14 +150,16 @@ def prepare_ml_dynamics(system, dynamics_kwargs, ml):
     from ..config import Config
 
     model = _create_model(
-        ml["model"], torch.device(f"cuda:{dynamics_kwargs['device']}")
+        ml["model"],
+        torch.device(f"cuda:{dynamics_kwargs['device']}"),
+        ml["emle_model"],
     )
     mol = system[f"molnum {ml['mol_num']}"]
     mechanical = ml["embedding"] == "mechanical"
 
-    # The standard models are EMLE models, which are evaluated with the total
-    # charge of each end state.
-    if ml["model"] in Config._choices["ml_model"]:
+    # Models other than those from a factory are EMLE models, which are
+    # evaluated with the total charge of each end state.
+    if ml["model"] in Config._choices["ml_model"] or os.path.isfile(ml["model"]):
         system, engine = sr.qm.emle(
             system,
             mol,

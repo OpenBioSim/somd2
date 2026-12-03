@@ -270,12 +270,15 @@ def test_ml_factory(ethane_methanol):
 @pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
 def test_ml_torchscript(ethane_methanol):
     """
-    A self-contained TorchScript model is loaded for a window, which has a
-    finite energy. A pair energy can't hold a molecule together, so it isn't run.
+    A TorchScript EMLE model gives the same energy as the standard model it was
+    scripted from, and a TorchScript model that isn't an EMLE model is rejected.
     """
     from typing import Optional
 
     import torch
+
+    pytest.importorskip("torchani")
+    from emle.models import ANI2xEMLE
 
     from somd2._utils._ml import prepare_ml_dynamics
 
@@ -292,19 +295,53 @@ def test_ml_torchscript(ethane_methanol):
             d2 = ((xyz_qm.unsqueeze(-2) - xyz_qm.unsqueeze(-3)) ** 2).sum(dim=-1)
             return 1e-3 * (z.unsqueeze(-1) * z.unsqueeze(-2) * d2).sum(dim=(-2, -1))
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        path = str(Path(tmpdir) / "model.pt")
-        torch.jit.save(torch.jit.script(PairModel()), path)
+    scripted = torch.jit.script(ANI2xEMLE(dense_aev=True))
+    if not hasattr(scripted, "_is_emle"):
+        pytest.skip("emle-engine doesn't keep '_is_emle' when scripting models")
 
+    def energy(ml_model, output):
         config = Config(
-            platform="cuda", output_directory=Path(tmpdir) / "output", ml_model=path
+            platform="cuda",
+            output_directory=output,
+            ml_model=ml_model,
+            ml_embedding="electrostatic",
         )
         runner = Runner(ethane_methanol, config)
 
-        kwargs = {**runner._dynamics_kwargs, "device": 0, "lambda_value": 0.5}
+        kwargs = {**runner._dynamics_kwargs, "device": 0, "lambda_value": 0.0}
         system, kwargs = prepare_ml_dynamics(runner._system, kwargs, runner._ml)
-        d = system.dynamics(**kwargs)
+        return system.dynamics(**kwargs).current_potential_energy().value()
 
-        names = [force.getName() for force in d.context().getSystem().getForces()]
-        assert "QMForce" in names
-        assert np.isfinite(d.current_potential_energy().value())
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = str(Path(tmpdir) / "model.pt")
+        torch.jit.save(scripted, path)
+
+        standard = energy("ani2x", Path(tmpdir) / "standard")
+        assert energy(path, Path(tmpdir) / "scripted") == pytest.approx(
+            standard, abs=0.05
+        )
+
+        torch.jit.save(torch.jit.script(PairModel()), path)
+
+        with pytest.raises(ValueError, match="isn't a TorchScript EMLE model"):
+            energy(path, Path(tmpdir) / "pair")
+
+
+def test_ml_emle_model(monkeypatch):
+    """The EMLE model is passed to the ANI-2x and MACE models."""
+    emle_models = pytest.importorskip("emle.models")
+
+    from somd2._utils._ml import _create_model
+
+    class Model:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(emle_models, "ANI2xEMLE", Model)
+    monkeypatch.setattr(emle_models, "MACEEMLE", Model)
+
+    for name in ("ani2x", "mace-off23-small", "custom.model"):
+        model = _create_model(name, "cpu", "model.mat")
+        assert model.kwargs["emle_model"] == "model.mat"
+
+    assert _create_model("custom.model", "cpu").kwargs["mace_model"] == "custom.model"

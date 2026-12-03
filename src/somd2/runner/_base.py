@@ -37,6 +37,7 @@ from ..io import dataframe_to_parquet as _dataframe_to_parquet
 from ..io import dict_to_yaml as _dict_to_yaml
 from ..io import parquet_append as _parquet_append
 from .._utils import _lam_sym
+from .._utils._ml import is_mace_model as _is_mace_model
 
 
 class RunnerBase:
@@ -192,6 +193,13 @@ class RunnerBase:
                 msg = "'ml_model' isn't supported with REST2."
             elif self._config.swap_end_states:
                 msg = "'ml_model' isn't supported with 'swap_end_states'."
+            elif self._config.ml_emle_model is not None and not (
+                self._config.ml_model == "ani2x"
+                or _is_mace_model(self._config.ml_model)
+            ):
+                msg = (
+                    "'ml_emle_model' requires 'ml_model' to be 'ani2x' or a MACE model."
+                )
             elif self._config.platform != "cuda":
                 msg = "'ml_model' requires the CUDA platform."
 
