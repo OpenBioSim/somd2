@@ -793,7 +793,6 @@ class RunnerBase:
             decoupled = self._is_abfe_schedule
             self._ml_schedule = ml_embedding_stages(
                 self._config._lambda_schedule,
-                ml_idx,
                 len(perturbable),
                 self._config.ml_embedding_fraction,
                 decoupled=decoupled,

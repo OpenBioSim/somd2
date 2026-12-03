@@ -10,7 +10,7 @@ _LAMBDAS = (0.0, 1 / 6, 1 / 3, 2 / 3, 5 / 6, 1.0)
 def test_ml_embedding_stages():
     """
     The embedding stages are added to every schedule, line up in lambda, and
-    only scale the charges of the ML molecule.
+    hold the charges at their end-state values.
     """
     q0, q1 = 0.4, -0.2
 
@@ -23,7 +23,7 @@ def test_ml_embedding_stages():
     schedule.set_molecule_schedule(0, ml_schedule)
     schedule.set_molecule_schedule(1, LambdaSchedule.standard_morph())
 
-    s = ml_embedding_stages(schedule, 0, 2, 1 / 3)
+    s = ml_embedding_stages(schedule, 2, 1 / 3)
 
     # The original schedule is unchanged.
     assert schedule.get_stages() == ["morph"]
@@ -44,28 +44,20 @@ def test_ml_embedding_stages():
     ]
 
     expected_embed = (1.0, 0.5, 0.0, 0.0, 0.5, 1.0)
-    expected_ml = (0.0, 0.5 * q0, q0, q1, 0.5 * q1, 0.0)
     expected_held = (q0, q0, q0, q1, q1, q1)
 
-    for lam, embed, ml, held in zip(
-        _LAMBDAS, expected_embed, expected_ml, expected_held
-    ):
+    for lam, embed, held in zip(_LAMBDAS, expected_embed, expected_held):
         assert s.morph("qmff", "embed", 1.0, 1.0, lam) == pytest.approx(embed)
-        assert s.get_molecule_schedule(0).morph(
-            "clj", "charge", q0, q1, lam
-        ) == pytest.approx(ml)
-        assert s.get_molecule_schedule(1).morph(
-            "clj", "charge", q0, q1, lam
-        ) == pytest.approx(held)
-        assert s.morph("clj", "charge", q0, q1, lam) == pytest.approx(held)
+        for sched in (s, s.get_molecule_schedule(0), s.get_molecule_schedule(1)):
+            assert sched.morph("clj", "charge", q0, q1, lam) == pytest.approx(held)
 
 
 def test_ml_embedding_stages_no_molecule_schedule():
-    """The ML molecule gets its own schedule if it doesn't have one."""
-    s = ml_embedding_stages(LambdaSchedule.standard_morph(), 0, 1, 1 / 3)
+    """No molecule schedules are added."""
+    s = ml_embedding_stages(LambdaSchedule.standard_morph(), 1, 1 / 3)
 
-    assert s.has_molecule_schedule(0)
-    assert s.get_molecule_schedule(0).morph("clj", "charge", 0.4, -0.2, 0.0) == 0.0
+    assert not s.has_molecule_schedule(0)
+    assert s.morph("qmff", "embed", 1.0, 1.0, 0.0) == pytest.approx(1.0)
     assert s.morph("clj", "charge", 0.4, -0.2, 0.0) == pytest.approx(0.4)
 
 
@@ -77,7 +69,7 @@ def test_ml_embedding_stages_fraction():
     schedule = LambdaSchedule.standard_morph()
     schedule.set_molecule_schedule(0, ml_schedule)
 
-    s = ml_embedding_stages(schedule, 0, 1, 0.1)
+    s = ml_embedding_stages(schedule, 1, 0.1)
 
     lambdas = (0.0, 0.05, 0.1, 0.9, 0.95, 1.0)
     expected_embed = (1.0, 0.5, 0.0, 0.0, 0.5, 1.0)
@@ -93,15 +85,14 @@ def test_ml_embedding_stages_decoupled():
 
     q0 = 0.4
 
-    s = ml_embedding_stages(decouple(), 0, 1, 0.1, decoupled=True)
+    s = ml_embedding_stages(decouple(), 1, 0.1, decoupled=True)
 
     assert s.get_stages() == ["embedding_off", "decharge", "decouple"]
 
-    ml = s.get_molecule_schedule(0)
     lambdas = (0.0, 0.05, 0.1, 1.0)
     expected_embed = (1.0, 0.5, 0.0, 0.0)
-    expected_ml = (0.0, 0.5 * q0, q0, 0.0)
+    expected_charge = (q0, q0, q0, 0.0)
 
-    for lam, embed, charge in zip(lambdas, expected_embed, expected_ml):
+    for lam, embed, charge in zip(lambdas, expected_embed, expected_charge):
         assert s.morph("qmff", "embed", 1.0, 1.0, lam) == pytest.approx(embed)
-        assert ml.morph("clj", "charge", q0, 0.0, lam) == pytest.approx(charge)
+        assert s.morph("clj", "charge", q0, 0.0, lam) == pytest.approx(charge)
