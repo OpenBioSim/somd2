@@ -472,7 +472,8 @@ PyTorch's CUDA context.
 
 By default the perturbable molecule interacts electrostatically with its
 environment through its MM charges, i.e. mechanical embedding. With
-`--ml-embedding electrostatic`, the standard models use
+`--ml-embedding electrostatic`, the EMLE models, i.e. all but those from a
+[factory](#custom-models), use
 [EMLE](https://github.com/chemle/emle-engine) electrostatic embedding at the
 end states:
 
@@ -487,20 +488,46 @@ instead a stage is added at either end of the λ schedule. In the first stage,
 the perturbable molecule, and the embedding is switched off while its MM charges
 are switched on. The original stages then use mechanical embedding, and a last
 stage switches the electrostatic embedding back on in the perturbed state. Each
-of these stages takes a third of the λ range, so use enough λ windows to sample
-them, since the change from mechanical to electrostatic embedding can be large.
-The `--ml-cutoff` and `--ml-switch-width` options set the cutoff for the
-embedding, and the width of the region in which the MM charges are switched off
-before it, as a fraction of the cutoff.
+of these stages takes the fraction of the λ range set by
+`--ml-embedding-fraction`, 0.1 by default, and the original stages take the
+rest. Use enough λ windows to sample them, since the change from mechanical to
+electrostatic embedding can be large. With the `annihilate` and `decouple`
+schedules, only the first stage is added, since the molecule is decoupled from
+its environment at λ = 1. The `--ml-cutoff` and `--ml-switch-width` options set
+the cutoff for the embedding, and the width of the region in which the MM
+charges are switched off before it, as a fraction of the cutoff.
+
+### Model files
+
+`--ml-model` can also be the path to a model file. A MACE model file, with the
+`.model` extension, is used in the same way as the MACE-OFF models. The EMLE
+model that `ani2x` and MACE models use for electrostatic embedding can be set
+with `--ml-emle-model`:
+
+```
+somd2 perturbable_system.bss --ml-model mace.model --ml-emle-model emle.mat --ml-embedding electrostatic
+```
+
+Any other file is loaded as a
+[TorchScript](https://pytorch.org/docs/stable/jit.html) EMLE model, e.g. one
+saved with:
+
+```python
+import torch
+from emle.models import ANI2xEMLE
+
+torch.jit.save(torch.jit.script(ANI2xEMLE(emle_model="emle.mat")), "model.pt")
+```
+
+This needs a version of emle-engine that includes
+[#127](https://github.com/chemle/emle-engine/pull/127), whose models keep their
+`_is_emle` attribute when scripted.
 
 ### Custom models
 
 `--ml-model` can also be a factory, `file.py:function` or `module:function`,
 where `function` takes a PyTorch device and returns the model on that device.
-SOMD2 imports it and creates a model for each λ window on its GPU. A model that
-is self-contained, i.e. doesn't use any compiled extensions such as TorchANI's,
-can instead be given as the path to a
-[TorchScript](https://pytorch.org/docs/stable/jit.html) file. The model is
+SOMD2 imports it and creates a model for each λ window on its GPU. The model is
 called once per step with both end states of the perturbable molecule as a
 batch, with the arguments:
 
@@ -527,8 +554,8 @@ atoms, and the sum of these energies over each end state's real atoms is
 subtracted from its energy, which only shifts the free energy by a constant that
 cancels between the legs of a free energy cycle. To be captured in a CUDA graph,
 the model must not synchronise with the host, e.g. by calling `.item()`. Unlike
-the standard models, a custom model isn't passed the total charge of each end
-state.
+the EMLE models, a model from a factory isn't passed the total charge of each
+end state.
 
 For example, a factory for ANI-2x from
 [TorchANI](https://github.com/aiqm/torchani) with mechanical embedding, saved
