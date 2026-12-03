@@ -750,6 +750,44 @@ class RunnerBase:
             f"{idx}:{start}-{end}" for idx, (_, start, end, _) in windows.items()
         )
 
+    def _check_ml_selection(self, mol):
+        """
+        Make sure that 'ml_selection' selects atoms of the ML molecule, and warn
+        if any of its perturbed atoms are left out, since they are treated with
+        MM in both end states.
+
+        Parameters
+        ----------
+
+        mol: sire.mol.Molecule
+            The ML molecule.
+        """
+        from .._utils._perturbed import perturbed_atoms
+
+        selection = self._config.ml_selection
+
+        try:
+            atoms = mol.atoms(selection)
+        except Exception as e:
+            msg = f"Invalid 'ml_selection' for the ML molecule: {selection}: {e}"
+            _logger.error(msg)
+            raise ValueError(msg)
+
+        selected = {mol.atoms().find(atom) for atom in atoms}
+        missing = sorted(set(perturbed_atoms(mol)) - selected)
+
+        if missing:
+            names = ", ".join(mol.atoms()[i].name().value() for i in missing)
+            _logger.warning(
+                f"'ml_selection' leaves out perturbed atoms of the ML molecule, which "
+                f"are treated with MM in both end states: {names}"
+            )
+
+        _logger.info(
+            f"Treating {len(atoms)} of the {mol.num_atoms()} atoms of the ML molecule "
+            "with the ML model."
+        )
+
     def _set_ml_molecule(self, ion_indices):
         """
         Find the perturbable molecule whose intramolecular energy comes from the
@@ -786,6 +824,9 @@ class RunnerBase:
 
         ml_idx = candidates[0]
         self._ml_mol_num = perturbable[ml_idx].number()
+
+        if self._config.ml_selection is not None:
+            self._check_ml_selection(perturbable[ml_idx])
 
         if self._config.ml_embedding == "electrostatic":
             from .._utils._schedules import ml_embedding_stages

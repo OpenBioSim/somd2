@@ -137,6 +137,7 @@ def test_ml_options():
     config = Config()
     assert config.ml_model is None
     assert config.ml_emle_model is None
+    assert config.ml_selection is None
     assert config.ml_embedding == "mechanical"
     assert math.isclose(config.ml_cutoff.to(sr.units.angstrom), 7.5)
     assert config.ml_switch_width == 0.2
@@ -173,6 +174,12 @@ def test_ml_options():
     for ml_model in ("not_a_module_xyz:create", "missing_file.py:create"):
         with pytest.raises(ValueError, match="factory"):
             Config(ml_model=ml_model)
+
+    assert Config(ml_selection="resnum 3").ml_selection == "resnum 3"
+    assert Config(ml_selection="None").ml_selection is None
+
+    with pytest.raises(TypeError):
+        Config(ml_selection=3)
 
     with pytest.raises(ValueError, match="not recognised"):
         Config(ml_embedding="polarisable")

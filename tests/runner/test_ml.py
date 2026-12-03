@@ -108,6 +108,53 @@ def test_ml_electrostatic_alchemical_ion(ethane_methanol):
 
 
 @pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
+def test_ml_selection(ethane_methanol):
+    """
+    'ml_selection' must be a valid selection for the ML molecule, a warning is logged if
+    it leaves out perturbed atoms, and the selected atoms are passed to the engine.
+    """
+    from somd2 import _logger
+    from somd2._utils._ml import prepare_ml_dynamics
+    from somd2._utils._perturbed import perturbed_atoms
+
+    mol = ethane_methanol.molecules("property is_perturbable")[0]
+
+    def runner(selection, tmpdir):
+        config = Config(
+            platform="cuda",
+            output_directory=tmpdir,
+            ml_model="ani2x",
+            ml_selection=selection,
+            overwrite=True,
+        )
+        return Runner(ethane_methanol, config)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        for selection in ("not a selection (", "atomname XYZ"):
+            with pytest.raises(ValueError, match="Invalid 'ml_selection'"):
+                runner(selection, tmpdir)
+
+        # The runner reconfigures the logger, so check the selection again after.
+        missing = perturbed_atoms(mol)[0]
+        r = runner(f"not atomidx {missing}", tmpdir)
+        messages = []
+        handler = _logger.add(messages.append, level="WARNING")
+        try:
+            r._check_ml_selection(mol)
+        finally:
+            _logger.remove(handler)
+        assert any("leaves out perturbed atoms" in str(m) for m in messages)
+
+        r = runner("not atomname XYZ", tmpdir)
+        kwargs = {**r._dynamics_kwargs, "device": 0}
+        system, kwargs = prepare_ml_dynamics(r._system, kwargs, r._ml)
+        start = system.atoms().find(system[f"molnum {r._ml['mol_num']}"].atoms()[0])
+        assert list(kwargs["qm_engine"].get_atoms()) == list(
+            range(start, start + mol.num_atoms())
+        )
+
+
+@pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
 @pytest.mark.parametrize("lambda_schedule", ["annihilate", "decouple"])
 def test_ml_electrostatic_decoupled(ethane_methanol, lambda_schedule):
     """

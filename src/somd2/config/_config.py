@@ -268,6 +268,7 @@ class Config:
         morse_soft_force_constant="125 kcal mol-1 A-2",
         ml_model=None,
         ml_emle_model=None,
+        ml_selection=None,
         ml_embedding="mechanical",
         ml_cutoff="7.5 A",
         ml_switch_width=0.2,
@@ -898,6 +899,13 @@ class Config:
             embedding of "ani2x" or a MACE model. If None, the default EMLE
             model is used.
 
+        ml_selection: str
+            A Sire selection string for the atoms of the perturbable molecule
+            that are treated with the ML model, e.g. "resnum 3 and not atomname
+            N,H,C,O" for the side chain and alpha carbon of a mutated residue.
+            Bonds to the rest of the molecule are capped with link atoms. If
+            None, the whole molecule is used.
+
         ml_embedding: str
             How the ML molecule interacts electrostatically with its environment.
             With "mechanical", the MM charges are used throughout. With
@@ -1045,6 +1053,7 @@ class Config:
         self.morse_soft_force_constant = morse_soft_force_constant
         self.ml_model = ml_model
         self.ml_emle_model = ml_emle_model
+        self.ml_selection = ml_selection
         self.ml_embedding = ml_embedding
         self.ml_cutoff = ml_cutoff
         self.ml_switch_width = ml_switch_width
@@ -3777,6 +3786,21 @@ class Config:
                 raise ValueError(f"'ml_emle_model' file doesn't exist: {ml_emle_model}")
 
         self._ml_emle_model = ml_emle_model
+
+    @property
+    def ml_selection(self):
+        return self._ml_selection
+
+    @ml_selection.setter
+    def ml_selection(self, ml_selection):
+        if ml_selection is not None:
+            if not isinstance(ml_selection, str):
+                raise TypeError("'ml_selection' must be of type 'str'")
+            # Allow the whole molecule to be chosen from the command line.
+            if ml_selection.strip().lower() == "none":
+                ml_selection = None
+
+        self._ml_selection = ml_selection
 
     @property
     def ml_embedding(self):
