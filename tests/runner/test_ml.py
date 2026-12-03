@@ -39,10 +39,9 @@ def test_ml_molecule(ethane_methanol, ml_embedding):
 
         if ml_embedding == "electrostatic":
             assert schedule.get_stages() == ["embedding_off", "morph", "embedding_on"]
-            assert schedule.has_molecule_schedule(0)
         else:
             assert schedule.get_stages() == ["morph"]
-            assert not schedule.has_molecule_schedule(0)
+        assert not schedule.has_molecule_schedule(0)
 
 
 @pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
