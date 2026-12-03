@@ -519,10 +519,6 @@ from emle.models import ANI2xEMLE
 torch.jit.save(torch.jit.script(ANI2xEMLE(emle_model="emle.mat")), "model.pt")
 ```
 
-This needs a version of emle-engine that includes
-[#127](https://github.com/chemle/emle-engine/pull/127), whose models keep their
-`_is_emle` attribute when scripted.
-
 ### Custom models
 
 `--ml-model` can also be a factory, `file.py:function` or `module:function`,
