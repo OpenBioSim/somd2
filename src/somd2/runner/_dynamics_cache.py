@@ -25,6 +25,7 @@ import numpy as _np
 
 from somd2 import _logger
 
+from .._utils._ml import prepare_ml_dynamics as _prepare_ml_dynamics
 from ._base import RunnerBase as _RunnerBase
 
 
@@ -50,6 +51,7 @@ class DynamicsCache:
         gpu_devices=None,
         strided=False,
         virtual_sites=None,
+        ml=None,
     ):
         """
         Constructor.
@@ -118,6 +120,10 @@ class DynamicsCache:
         virtual_sites: np.ndarray
             The molecules with virtual sites, so that each molecule's particles
             can be found in the saved states.
+
+        ml: dict
+            The options used to create an ML engine for each dynamics object,
+            or None if no ML model is used.
         """
 
         num_replicas = len(lambdas)
@@ -144,6 +150,7 @@ class DynamicsCache:
         self._adaptive_data = None
         self._openmm_states = [None] * num_replicas
         self._virtual_sites = virtual_sites
+        self._ml = ml
         self._gcmc_states = [None] * num_replicas
         # GCMC statistics for the whole simulation, keyed by lambda value.
         self._gcmc_stats = None
@@ -504,7 +511,10 @@ class DynamicsCache:
 
             # Create the dynamics object.
             try:
-                dynamics = mols.dynamics(**dynamics_kwargs)
+                mols, slot_kwargs = _prepare_ml_dynamics(
+                    mols, dynamics_kwargs, self._ml
+                )
+                dynamics = mols.dynamics(**slot_kwargs)
             except Exception as e:
                 # Contexts are appended as they are created, so this is the
                 # number that fit before the failure.
@@ -1137,6 +1147,7 @@ class DynamicsCache:
         gpu_devices=None,
         strided=False,
         virtual_sites=None,
+        ml=None,
     ):
         """
         Prepare a cache loaded from a checkpoint to carry on the simulation.
@@ -1194,6 +1205,10 @@ class DynamicsCache:
         virtual_sites: np.ndarray
             The molecules with virtual sites. Set again, since checkpoints
             written by older versions don't store them.
+
+        ml: dict
+            The options used to create an ML engine for each dynamics object,
+            or None if no ML model is used.
         """
         self._gpu_devices = gpu_devices
         self._num_slots = self._num_replicas if num_slots is None else num_slots
@@ -1201,6 +1216,7 @@ class DynamicsCache:
         self._constraint_lambda_index = constraint_lambda_index
         self._strided = strided
         self._virtual_sites = virtual_sites
+        self._ml = ml
         self._build_slot_layout()
 
         self._create_dynamics(

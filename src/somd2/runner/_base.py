@@ -37,6 +37,7 @@ from ..io import dataframe_to_parquet as _dataframe_to_parquet
 from ..io import dict_to_yaml as _dict_to_yaml
 from ..io import parquet_append as _parquet_append
 from .._utils import _lam_sym
+from .._utils._ml import is_mace_model as _is_mace_model
 
 
 class RunnerBase:
@@ -177,9 +178,35 @@ class RunnerBase:
 
     def _check_inputs(self):
         """
-        Check the perturbed system and the frame frequency, log the versions of
-        the packages used, and set whether frames are saved.
+        Check the ML options, the perturbed system and the frame frequency, log
+        the versions of the packages used, and set whether frames are saved.
         """
+        if self._config.ml_model is not None:
+            rest2_scale = self._config.rest2_scale
+            if not isinstance(rest2_scale, list):
+                rest2_scale = [rest2_scale]
+
+            msg = None
+            if self._config.gcmc:
+                msg = "'ml_model' isn't supported with GCMC."
+            elif any(scale != 1.0 for scale in rest2_scale):
+                msg = "'ml_model' isn't supported with REST2."
+            elif self._config.swap_end_states:
+                msg = "'ml_model' isn't supported with 'swap_end_states'."
+            elif self._config.ml_emle_model is not None and not (
+                self._config.ml_model == "ani2x"
+                or _is_mace_model(self._config.ml_model)
+            ):
+                msg = (
+                    "'ml_emle_model' requires 'ml_model' to be 'ani2x' or a MACE model."
+                )
+            elif self._config.platform != "cuda":
+                msg = "'ml_model' requires the CUDA platform."
+
+            if msg is not None:
+                _logger.error(msg)
+                raise ValueError(msg)
+
         if self._config.replica_exchange and self._config.perturbed_system is not None:
             # Make sure the number of positions is correct.
             num_atoms = self._system.num_atoms()
@@ -723,6 +750,65 @@ class RunnerBase:
             f"{idx}:{start}-{end}" for idx, (_, start, end, _) in windows.items()
         )
 
+    def _set_ml_molecule(self, ion_indices):
+        """
+        Find the perturbable molecule whose intramolecular energy comes from the
+        ML model, i.e. the one that isn't an alchemical ion, and create the
+        lambda schedule for the dynamics with the stages that switch its
+        electrostatic embedding. The configured schedule is left unchanged, so
+        that the stages aren't added again when a run is started from the
+        config file it writes.
+
+        Parameters
+        ----------
+
+        ion_indices: list of int
+            The indices of the alchemical ions among the perturbable molecules.
+        """
+        self._ml_mol_num = None
+        self._ml_schedule = None
+
+        if self._config.ml_model is None:
+            return
+
+        perturbable = self._system.molecules()["perturbable"].molecules()
+        candidates = [
+            idx for idx in range(len(perturbable)) if idx not in (ion_indices or [])
+        ]
+
+        if len(candidates) != 1:
+            msg = (
+                "'ml_model' requires a single perturbable molecule, other than "
+                f"alchemical ions. Found {len(candidates)}."
+            )
+            _logger.error(msg)
+            raise ValueError(msg)
+
+        ml_idx = candidates[0]
+        self._ml_mol_num = perturbable[ml_idx].number()
+
+        if self._config.ml_embedding == "electrostatic":
+            from .._utils._schedules import ml_embedding_stages
+
+            decoupled = self._is_abfe_schedule
+            self._ml_schedule = ml_embedding_stages(
+                self._config._lambda_schedule,
+                ml_idx,
+                len(perturbable),
+                self._config.ml_embedding_fraction,
+                decoupled=decoupled,
+            )
+            if decoupled:
+                _logger.info(
+                    "Added a stage that switches the electrostatic embedding of the "
+                    "ML molecule off at the start of the lambda schedule."
+                )
+            else:
+                _logger.info(
+                    "Added stages that switch the electrostatic embedding of the ML "
+                    "molecule off and on at either end of the lambda schedule."
+                )
+
     def _set_schedule(self, pert_idxs, ion_indices):
         """
         Set the soft-core form, the lambda schedule and values, and the REST2
@@ -776,13 +862,7 @@ class RunnerBase:
 
             schedule = self._config._lambda_schedule
             schedule_name = self._config._lambda_schedule_name
-
-            # Also match ABFE schedules passed as objects, e.g. from decouple().
-            is_abfe = schedule_name in ("annihilate", "decouple") or (
-                schedule_name is None
-                and schedule.get_stages()
-                in (["decharge", "annihilate"], ["decharge", "decouple"])
-            )
+            is_abfe = self._is_abfe_schedule
 
             if is_abfe:
                 from .._utils._schedules import (
@@ -806,6 +886,7 @@ class RunnerBase:
                     schedule.set_molecule_schedule(pert_idx, ion_schedule)
 
         self._apply_torsion_window()
+        self._set_ml_molecule(ion_indices)
 
         # Set the lambda values.
         if self._config.lambda_values:
@@ -1495,7 +1576,11 @@ class RunnerBase:
             "perturbable_constraint": self._config.perturbable_constraint,
             "pressure": self._config.pressure if self._has_water else None,
             "restraints": self._config.restraints,
-            "schedule": self._config.lambda_schedule,
+            "schedule": (
+                self._ml_schedule
+                if self._ml_schedule is not None
+                else self._config.lambda_schedule
+            ),
             "surface_tension": self._config.surface_tension,
             "timestep": self._config.timestep,
             "vacuum": not self._has_space,
@@ -1540,6 +1625,11 @@ class RunnerBase:
             self._dynamics_kwargs["schedule"] = self._dynamics_kwargs[
                 "schedule"
             ].reverse()
+
+        # The options used to create an ML engine wherever dynamics are created.
+        from .._utils._ml import ml_options
+
+        self._ml = ml_options(self._config, self._ml_mol_num)
 
     def _limit_sire_threads(self):
         """
@@ -1741,6 +1831,19 @@ class RunnerBase:
             self._config._lambda_schedule_name in ("annihilate", "decouple")
             and self._has_protein
             and self._has_water
+        )
+
+    @property
+    def _is_abfe_schedule(self):
+        """
+        Whether the lambda schedule decouples or annihilates the perturbable
+        molecule, including ABFE schedules passed as objects, e.g. from decouple().
+        """
+        schedule_name = self._config._lambda_schedule_name
+        return schedule_name in ("annihilate", "decouple") or (
+            schedule_name is None
+            and self._config._lambda_schedule.get_stages()
+            in (["decharge", "annihilate"], ["decharge", "decouple"])
         )
 
     @property

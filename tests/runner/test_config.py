@@ -128,6 +128,103 @@ def test_morse_restraint_options():
         Config(morse_soft_force_constant="125 kcal mol-1")
 
 
+def test_ml_options():
+    """Validate that the ML options are parsed correctly."""
+    import math
+
+    import pytest
+
+    config = Config()
+    assert config.ml_model is None
+    assert config.ml_emle_model is None
+    assert config.ml_embedding == "mechanical"
+    assert math.isclose(config.ml_cutoff.to(sr.units.angstrom), 7.5)
+    assert config.ml_switch_width == 0.2
+    assert config.ml_embedding_fraction == 0.1
+    assert config.ml_cuda_graph is True
+
+    config = Config(ml_model="ANI2x", ml_embedding="Electrostatic")
+    assert config.ml_model == "ani2x"
+    assert config.ml_embedding == "electrostatic"
+
+    # Paths to a MACE model, a TorchScript model and an EMLE model are accepted.
+    for suffix in (".model", ".pt"):
+        with tempfile.NamedTemporaryFile(suffix=suffix) as f:
+            assert Config(ml_model=f.name).ml_model == f.name
+
+    with tempfile.NamedTemporaryFile(suffix=".mat") as f:
+        assert Config(ml_emle_model=f.name).ml_emle_model == f.name
+
+    with pytest.raises(ValueError, match="TorchScript"):
+        Config(ml_model="not_a_model")
+
+    with pytest.raises(ValueError, match="doesn't exist"):
+        Config(ml_emle_model="missing_model.mat")
+
+    # A factory in a file or an importable module is accepted.
+    with tempfile.NamedTemporaryFile(suffix=".py") as f:
+        assert Config(ml_model=f"{f.name}:create").ml_model == f"{f.name}:create"
+
+        with pytest.raises(ValueError, match="factory"):
+            Config(ml_model=f"{f.name}:")
+
+    assert Config(ml_model="somd2:create").ml_model == "somd2:create"
+
+    for ml_model in ("not_a_module_xyz:create", "missing_file.py:create"):
+        with pytest.raises(ValueError, match="factory"):
+            Config(ml_model=ml_model)
+
+    with pytest.raises(ValueError, match="not recognised"):
+        Config(ml_embedding="polarisable")
+
+    with pytest.raises(ValueError, match="units are invalid"):
+        Config(ml_cutoff="7.5 kcal mol-1")
+
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        Config(ml_switch_width=1.5)
+
+    with pytest.raises(TypeError):
+        Config(ml_switch_width=True)
+
+    for fraction in (0.0, 0.5):
+        with pytest.raises(ValueError, match="between 0 and 0.5"):
+            Config(ml_embedding_fraction=fraction)
+
+
+def test_ml_unsupported_options(ethane_methanol):
+    """Make sure that options that aren't supported with an ML model are rejected."""
+    import pytest
+
+    for options, match in (
+        ({}, "CUDA platform"),
+        ({"gcmc": True}, "GCMC"),
+        ({"rest2_scale": 2.0}, "REST2"),
+    ):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = Config(
+                ml_model="ani2x", platform="cpu", output_directory=tmpdir, **options
+            )
+
+            with pytest.raises(ValueError, match=match):
+                Runner(ethane_methanol, config)
+
+    # The EMLE model is only used by ANI-2x and MACE models.
+    with (
+        tempfile.TemporaryDirectory() as tmpdir,
+        tempfile.NamedTemporaryFile(suffix=".mat") as emle,
+        tempfile.NamedTemporaryFile(suffix=".pt") as model,
+    ):
+        config = Config(
+            ml_model=model.name,
+            ml_emle_model=emle.name,
+            platform="cpu",
+            output_directory=tmpdir,
+        )
+
+        with pytest.raises(ValueError, match="'ml_emle_model' requires"):
+            Runner(ethane_methanol, config)
+
+
 def test_lambda_schedule_input_forms():
     """Validate that all supported lambda schedule input forms are accepted."""
     import os

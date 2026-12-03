@@ -23,6 +23,7 @@ __all__ = [
     "abfe_alchemical_ion",
     "annihilate",
     "decouple",
+    "ml_embedding_stages",
     "windowed_torsions",
     "ring_break_morph",
     "reverse_ring_break_morph",
@@ -513,6 +514,79 @@ def windowed_torsions(schedule, start, end):
                     f"The '{lever}' lever in stage '{stage}' doesn't change "
                     "linearly, so the torsion window can't be applied."
                 )
+
+    return s
+
+
+def ml_embedding_stages(schedule, ml_idx, num_perturbable, fraction, decoupled=False):
+    """
+    Return a copy of a lambda schedule with stages either side of its existing
+    stages that switch the electrostatic embedding of the ML molecule off and
+    on, so that the existing stages use mechanical embedding. The ML molecule's
+    charges are scaled to zero in these stages, since the embedding replaces
+    them, while those of other perturbable molecules, e.g. alchemical ions, are
+    held at their end-state values. Each stage takes the given fraction of
+    lambda in the schedule of every molecule. If the ML molecule is decoupled
+    from its environment at lambda = 1, only the stage that switches the
+    embedding off is added.
+
+    Parameters
+    ----------
+
+    schedule : sire.legacy.CAS.LambdaSchedule
+        The lambda schedule.
+
+    ml_idx : int
+        The index of the ML molecule among the perturbable molecules.
+
+    num_perturbable : int
+        The number of perturbable molecules.
+
+    fraction : float
+        The fraction of lambda taken by each of the embedding stages.
+
+    decoupled : bool, optional
+        Whether the ML molecule is decoupled from its environment at lambda = 1.
+
+    Returns
+    -------
+
+    schedule : sire.legacy.CAS.LambdaSchedule
+        The modified lambda schedule.
+    """
+    from sire.qm import add_embedding_stages as _add_embedding_stages
+
+    stages = ["embedding_off"] if decoupled else ["embedding_off", "embedding_on"]
+
+    def add_embedding_stages(schedule, **kwargs):
+        weight = sum(schedule.get_stage_weights()) or 1.0
+        _add_embedding_stages(schedule, **kwargs)
+        if decoupled:
+            schedule.remove_stage("embedding_on")
+        for stage in stages:
+            schedule.set_stage_weight(
+                stage, fraction * weight / (1 - len(stages) * fraction)
+            )
+
+    s = schedule.clone()
+
+    for idx in range(num_perturbable):
+        if idx != ml_idx and s.has_molecule_schedule(idx):
+            mol_schedule = s.get_molecule_schedule(idx)
+            add_embedding_stages(mol_schedule, scale_charges=False)
+            s.set_molecule_schedule(idx, mol_schedule)
+
+    # The ML molecule needs its own schedule, since its charges are scaled.
+    ml_schedule = (
+        s.get_molecule_schedule(ml_idx) if s.has_molecule_schedule(ml_idx) else s
+    ).clone()
+    for idx in range(num_perturbable):
+        if ml_schedule.has_molecule_schedule(idx):
+            ml_schedule.remove_molecule_schedule(idx)
+    add_embedding_stages(ml_schedule)
+
+    add_embedding_stages(s, scale_charges=False)
+    s.set_molecule_schedule(ml_idx, ml_schedule)
 
     return s
 
