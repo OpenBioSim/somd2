@@ -48,9 +48,9 @@ def test_ml_molecule(ethane_methanol, ml_embedding):
 @pytest.mark.skipif(not has_cuda, reason="CUDA not available.")
 def test_ml_electrostatic_alchemical_ion(ethane_methanol):
     """
-    With electrostatic embedding, the charges of an alchemical ion are held at
-    their end-state values in the embedding stages, where those of the ML
-    molecule are switched, so the ML model sees the MM charges of each end state.
+    With electrostatic embedding, the charges of an alchemical ion and of the
+    ML molecule are held at their end-state values in the embedding stages, so
+    the ML model sees the MM charges of each end state.
     """
     import openmm
 
@@ -98,21 +98,12 @@ def test_ml_electrostatic_alchemical_ion(ethane_methanol):
             q = cljff.getParticleParameters(idx)[0]
             return q.value_in_unit(openmm.unit.elementary_charge)
 
-        # lambda, ML charge scale in state 0 and 1, ion charge state
-        expected = (
-            (0.0, (0.0, 0.0), 0),
-            (0.05, (0.5, 0.0), 0),
-            (0.1, (1.0, 0.0), 0),
-            (0.9, (0.0, 1.0), 1),
-            (0.95, (0.0, 0.5), 1),
-            (1.0, (0.0, 0.0), 1),
-        )
+        # lambda and the end state of the charges
+        expected = ((0.0, 0), (0.05, 0), (0.1, 0), (0.9, 1), (0.95, 1), (1.0, 1))
 
-        for lam, (scale0, scale1), state in expected:
+        for lam, state in expected:
             context.set_lambda(lam)
-            for idx, (q0, q1) in ml.items():
-                assert charge(idx) == pytest.approx(scale0 * q0 + scale1 * q1, abs=1e-6)
-            for idx, q in ion.items():
+            for idx, q in {**ml, **ion}.items():
                 assert charge(idx) == pytest.approx(q[state], abs=1e-6)
 
 
