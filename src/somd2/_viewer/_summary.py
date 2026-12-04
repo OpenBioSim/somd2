@@ -211,19 +211,23 @@ def vacuum_settings(config, ignore):
     Return the settings that must match between the free and vacuum legs of a
     hydration free energy, i.e. as for bound and free legs, but also ignoring
     pressure, the dispersion correction and the ML embedding, which aren't
-    applied without water.
+    applied without water. The ML embedding is still compared if only part of
+    the molecule is ML, since it is then embedded in the rest of the molecule.
     """
     no_water = {
         "pressure",
         "barostat_frequency",
         "surface_tension",
         "use_dispersion_correction",
-        "ml_embedding",
-        "ml_emle_model",
-        "ml_cutoff",
-        "ml_switch_width",
-        "ml_embedding_fraction",
     }
+    if config.get("ml_selection") is None:
+        no_water |= {
+            "ml_embedding",
+            "ml_emle_model",
+            "ml_cutoff",
+            "ml_switch_width",
+            "ml_embedding_fraction",
+        }
     return _settings(config, _leg_specific(config) | set(ignore) | no_water)
 
 

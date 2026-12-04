@@ -48,6 +48,7 @@ def ml_options(config, mol_num):
     return {
         "model": config.ml_model,
         "emle_model": config.ml_emle_model,
+        "selection": config.ml_selection,
         "embedding": config.ml_embedding,
         "cutoff": config.ml_cutoff,
         "switch_width": config.ml_switch_width,
@@ -154,7 +155,9 @@ def prepare_ml_dynamics(system, dynamics_kwargs, ml):
         torch.device(f"cuda:{dynamics_kwargs['device']}"),
         ml["emle_model"],
     )
-    mol = system[f"molnum {ml['mol_num']}"]
+    ml_atoms = system[f"molnum {ml['mol_num']}"]
+    if ml["selection"] is not None:
+        ml_atoms = ml_atoms.atoms(ml["selection"])
     mechanical = ml["embedding"] == "mechanical"
 
     # Models other than those from a factory are EMLE models, which are
@@ -162,7 +165,7 @@ def prepare_ml_dynamics(system, dynamics_kwargs, ml):
     if ml["model"] in Config._choices["ml_model"] or os.path.isfile(ml["model"]):
         system, engine = sr.qm.emle(
             system,
-            mol,
+            ml_atoms,
             model,
             cutoff=ml["cutoff"],
             switch_width=ml["switch_width"],
@@ -174,7 +177,7 @@ def prepare_ml_dynamics(system, dynamics_kwargs, ml):
     else:
         system, engine = sr.qm.create_engine(
             system,
-            mol,
+            ml_atoms,
             model,
             mechanical_embedding=mechanical,
             gpu_resident=True,

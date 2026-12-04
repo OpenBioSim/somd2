@@ -217,3 +217,28 @@ def test_vacuum_settings_ml_embedding():
 
     vacuum["ml_model"] = "mace-off23-small"
     assert vacuum_settings(free, set()) != vacuum_settings(vacuum, set())
+
+
+def test_vacuum_settings_ml_selection():
+    """
+    Make sure that the ML embedding settings are compared when only part of the
+    molecule is ML, since the rest of the molecule is MM in the vacuum leg.
+    """
+    from somd2._viewer._summary import vacuum_settings
+
+    selection = "resnum 3 and not atomname N,H,C,O"
+    free = {
+        "ml_model": "ani2x",
+        "ml_selection": selection,
+        "ml_embedding": "electrostatic",
+    }
+    vacuum = {
+        "ml_model": "ani2x",
+        "ml_selection": selection,
+        "ml_embedding": "mechanical",
+    }
+
+    assert vacuum_settings(free, set()) != vacuum_settings(vacuum, set())
+
+    vacuum["ml_embedding"] = "electrostatic"
+    assert vacuum_settings(free, set()) == vacuum_settings(vacuum, set())
