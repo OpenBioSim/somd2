@@ -2420,7 +2420,8 @@ class RunnerBase:
         -----
 
         Existing ion parameters are preferred. A free ion of the required
-        type is used as a template to perturb the furthest water(s) into.
+        type, with the most common parameters for that type, is used as a
+        template to perturb the furthest water(s) into.
         Failing that, the furthest free counter-ion(s) are perturbed into
         water. Any remaining charge is balanced by perturbing the furthest
         water(s) into a template ion for the water model.
@@ -2463,6 +2464,21 @@ class RunnerBase:
                 return []
             return [mol for mol in mols if mol.num_atoms() == 1]
 
+        def _common_ions(ions, name):
+            # Ions with the most common parameters, so that the choice doesn't depend
+            # on others in the system, such as crystallographic ions in a protein.
+            groups = {}
+            for ion in ions:
+                atom = ion.atoms()[0]
+                key = (str(atom.property("charge")), str(atom.property("LJ")))
+                groups.setdefault(key, []).append(ion)
+            if len(groups) > 1:
+                _logger.warning(
+                    f"Found {len(groups)} different parameter sets for free {name} "
+                    f"ions, so using the most common: {', '.join(f'{len(v)} x {k[1]}' for k, v in groups.items())}"
+                )
+            return max(groups.values(), key=len, default=[])
+
         # The number of alchemical ions is the absolute charge difference.
         num_ions = abs(charge_diff)
 
@@ -2475,7 +2491,7 @@ class RunnerBase:
             create_ion = _createSodiumIon
 
         # Use a free ion of the required type as a parameter template, if present.
-        ion_templates = _free_ions(ion_elem)
+        ion_templates = _common_ions(_free_ions(ion_elem), ion_str)
         ion_template = ion_templates[0] if ion_templates else None
         if ion_template is not None:
             _logger.debug(f"Found {ion_str} ion in system.")
@@ -2503,7 +2519,7 @@ class RunnerBase:
             if ion_template is None:
                 space = system.space()
                 counter_ions = sorted(
-                    _free_ions(counter_elem),
+                    _common_ions(_free_ions(counter_elem), counter_str),
                     key=lambda mol: float(space.calc_dist(coords, mol.coordinates())),
                     reverse=True,
                 )

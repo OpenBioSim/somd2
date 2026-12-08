@@ -145,6 +145,62 @@ def test_alchemical_ions_from_counter_ions(charge_diff, ethane_methanol_sodium):
     assert replayed_mol_indices == ion_mol_indices
 
 
+@pytest.fixture(scope="module")
+def ethane_methanol_mixed_sodium(ethane_methanol):
+    """
+    The ethane to methanol system with four waters replaced by Na+ ions. The
+    first, and furthest from the ligand, has different parameters from the
+    others, like a crystallographic ion.
+    """
+    import sire as sr
+    from sire.legacy.IO import createSodiumIon
+
+    mols = ethane_methanol.clone()
+    coords = mols.molecules("property is_perturbable").coordinates()
+    space = mols.space()
+    waters = sorted(
+        mols["water"].molecules(),
+        key=lambda mol: float(space.calc_dist(coords, mol.coordinates())),
+        reverse=True,
+    )[:4]
+    for i, water in enumerate(waters):
+        mols.remove(water)
+        ion = createSodiumIon(water["element O"].coordinates(), "tip3p")
+        if i == 0:
+            cursor = ion.cursor()
+            cursor.atoms()[0]["LJ"] = sr.mm.LJParameter(
+                sr.u("3.3284 A"), sr.u("0.00277 kcal/mol")
+            )
+            ion = cursor.commit()
+        mols.add(ion)
+    return mols
+
+
+def test_alchemical_ion_common_template(ethane_methanol_mixed_sodium):
+    """The alchemical ion takes the most common parameters of the free ions."""
+    mols = ethane_methanol_mixed_sodium.clone()
+    sodium = mols["element Na"].molecules()
+    common = str(sodium[1].atoms()[0].property("LJ"))
+    assert str(sodium[0].atoms()[0].property("LJ")) != common
+
+    new_mols, _, _, ion_mol_indices = Runner._create_alchemical_ions(mols, -1)
+
+    ion = new_mols[mols.molecules()[ion_mol_indices[0]].number()]
+    assert str(ion.atoms()[0].property("LJ1")) == common
+
+
+def test_alchemical_ion_common_counter_ions(ethane_methanol_mixed_sodium):
+    """Counter-ions perturbed to water have the most common parameters."""
+    mols = ethane_methanol_mixed_sodium.clone()
+    odd = mols["element Na"].molecules()[0].number()
+
+    _, _, _, ion_mol_indices = Runner._create_alchemical_ions(mols, 3)
+
+    numbers = [mols.molecules()[idx].number() for idx in ion_mol_indices]
+    assert odd not in numbers
+    assert sum(mols[n].num_atoms() == 1 for n in numbers) == 3
+
+
 def test_alchemical_ion_mol_indices_mismatch_raises(ethane_methanol):
     """A stored index count that doesn't match the charge difference should
     raise a clear error, rather than silently converting the wrong number of
