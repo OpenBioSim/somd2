@@ -1698,6 +1698,7 @@ class RunnerBase:
         mm_dynamics.minimise(timeout=self._config.timeout)
 
         context.setPositions(mm_context.getState(getPositions=True).getPositions())
+        dynamics.clear_energy_cache()
 
     def _limit_sire_threads(self):
         """

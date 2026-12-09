@@ -1045,6 +1045,8 @@ class RepexRunner(_RunnerBase):
                     _logger.error("Minimisation cancelled. Exiting.")
                     _sys.exit(1)
 
+        self._dynamics_cache.clear_mm_dynamics()
+
         # Equilibrate the system.
         if self._is_equilibration and not self._is_restart:
             for batch in batches:

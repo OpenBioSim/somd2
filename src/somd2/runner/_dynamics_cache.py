@@ -817,6 +817,13 @@ class DynamicsCache:
         )
         return dynamics
 
+    def clear_mm_dynamics(self):
+        """
+        Forget the systems used to create MM dynamics objects, once they are
+        no longer needed for minimisation.
+        """
+        self._mm_dynamics_args = []
+
     def save_openmm_state(self, slot, replica):
         """
         Save the state of a slot's dynamics object as the state of a replica.
