@@ -1689,6 +1689,9 @@ class RepexRunner(_RunnerBase):
                 finally:
                     gcmc_sampler.pop()
 
+            if self._ml is not None:
+                self._minimise_mm(dynamics, self._dynamics_cache.mm_dynamics(index))
+
             # Minimise.
             dynamics.minimise(timeout=self._config.timeout)
 

@@ -395,6 +395,10 @@ class DynamicsCache:
         # Initialise the dynamics object list.
         self._dynamics = []
 
+        # The system and keyword arguments of each slot before the ML model is
+        # applied, used to minimise with the MM force field first.
+        self._mm_dynamics_args = []
+
         # Per-device memory tracking for estimation.
         device_mem = {}
 
@@ -508,6 +512,9 @@ class DynamicsCache:
                 _logger.info(
                     f"Created GCMC sampler for lambda {lam:.5f} on device {device}"
                 )
+
+            if self._ml is not None:
+                self._mm_dynamics_args.append((mols, dynamics_kwargs.copy()))
 
             # Create the dynamics object.
             try:
@@ -782,6 +789,33 @@ class DynamicsCache:
             The index of the slot.
         """
         self._dynamics[slot] = None
+
+    def mm_dynamics(self, replica):
+        """
+        Return an MM dynamics object for a replica's slot, created from the
+        system that the slot was built from before the ML model was applied,
+        at the replica's lambda value.
+
+        Parameters
+        ----------
+
+        replica: int
+            The index of the replica.
+
+        Returns
+        -------
+
+        dynamics: :class: `Dynamics <sire.mol.Dynamics>`
+            The MM dynamics object.
+        """
+        system, kwargs = self._mm_dynamics_args[self._replica_slot[replica]]
+        dynamics = system.dynamics(**kwargs)
+        dynamics.set_lambda(
+            self._lambdas[replica],
+            rest2_scale=self._rest2_scale_factors[replica],
+            update_constraints=self._update_constraints,
+        )
+        return dynamics
 
     def save_openmm_state(self, slot, replica):
         """
