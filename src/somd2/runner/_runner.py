@@ -1673,6 +1673,8 @@ class Runner(_RunnerBase):
         )
 
         try:
+            mm_system, mm_kwargs = system, dynamics_kwargs
+
             # Create a dynamics object.
             system, dynamics_kwargs = _prepare_ml_dynamics(
                 system, dynamics_kwargs, self._ml
@@ -1696,6 +1698,9 @@ class Runner(_RunnerBase):
                         gcmc_sampler.move(dynamics.context())
                 finally:
                     gcmc_sampler.pop()
+
+            if self._ml is not None:
+                self._minimise_mm(dynamics, mm_system.dynamics(**mm_kwargs))
 
             # Run the minimisation.
             dynamics.minimise(timeout=self._config.timeout)

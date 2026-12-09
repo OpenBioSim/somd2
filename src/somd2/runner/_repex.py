@@ -1045,6 +1045,8 @@ class RepexRunner(_RunnerBase):
                     _logger.error("Minimisation cancelled. Exiting.")
                     _sys.exit(1)
 
+        self._dynamics_cache.clear_mm_dynamics()
+
         # Equilibrate the system.
         if self._is_equilibration and not self._is_restart:
             for batch in batches:
@@ -1688,6 +1690,9 @@ class RepexRunner(_RunnerBase):
                         gcmc_sampler.move(dynamics.context())
                 finally:
                     gcmc_sampler.pop()
+
+            if self._ml is not None:
+                self._minimise_mm(dynamics, self._dynamics_cache.mm_dynamics(index))
 
             # Minimise.
             dynamics.minimise(timeout=self._config.timeout)

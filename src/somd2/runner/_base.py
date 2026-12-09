@@ -1671,6 +1671,35 @@ class RunnerBase:
 
         self._ml = ml_options(self._config, self._ml_mol_num)
 
+    def _minimise_mm(self, dynamics, mm_dynamics):
+        """
+        Minimise the positions of an ML dynamics object with an MM one for the
+        same system and lambda value, before it is minimised with the ML model.
+        The ML molecule's MM bonded terms hold it together while the rest of
+        the system relaxes, which the ML model alone can't.
+
+        Parameters
+        ----------
+
+        dynamics: :class: `Dynamics <sire.mol.Dynamics>`
+            The ML dynamics object, whose positions are updated.
+
+        mm_dynamics: :class: `Dynamics <sire.mol.Dynamics>`
+            The MM dynamics object.
+        """
+        context = dynamics.context()
+        mm_context = mm_dynamics.context()
+
+        state = context.getState(getPositions=True)
+        mm_context.setPeriodicBoxVectors(*state.getPeriodicBoxVectors())
+        mm_context.setPositions(state.getPositions())
+
+        _logger.info("Minimising with the MM force field before the ML model")
+        mm_dynamics.minimise(timeout=self._config.timeout)
+
+        context.setPositions(mm_context.getState(getPositions=True).getPositions())
+        dynamics.clear_energy_cache()
+
     def _limit_sire_threads(self):
         """
         Find the GPU devices, and limit the number of CPU threads available to

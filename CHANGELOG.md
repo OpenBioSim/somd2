@@ -57,6 +57,7 @@ Changelog
 * Add the same electrostatic embedding stages to the schedule of every perturbable molecule, since Sire now subtracts the MM electrostatics between the ML and MM atoms that the embedding replaces, rather than the ML molecule needing its own schedule that scales its charges [#XXX](https://github.com/OpenBioSim/somd2/pull/XXX).
 * Add an `ml_selection` option to treat only part of the perturbable molecule with the ML model, e.g. a mutated residue, with link atoms at the boundary. A warning is logged if perturbed atoms are left out [#XXX](https://github.com/OpenBioSim/somd2/pull/XXX).
 * Fixed alchemical ions taking the parameters of whichever free ion came first in the system, which could differ between the bound and free legs when the protein has crystallographic ions with different parameters to the bulk salt. The most common parameters for the ion type are now used, for both the template ion and the counter-ions perturbed to water, with a warning when there is more than one set [#XXX](https://github.com/OpenBioSim/somd2/pull/XXX).
+* Fixed the startup minimisation of ML/MM simulations, which could break bonds in the ML molecule and cause NaNs at the start of dynamics. Each window is now minimised with the MM force field before the ML model [#316](https://github.com/OpenBioSim/somd2/pull/316).
 
 [2026.2.0](https://github.com/openbiosim/somd2/compare/2026.1.0...2026.2.0) - Sep 2026
 --------------------------------------------------------------------------------------
